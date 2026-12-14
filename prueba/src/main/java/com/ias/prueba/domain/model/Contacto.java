@@ -14,4 +14,10 @@ public record Contacto(String celular, String correo) {
     public Optional<String> celularEnmascarado() {
         return Optional.ofNullable(celular).map(Enmascarador::enmascarar);
     }
+
+    /** R9: nunca imprime el celular ni el correo completos. */
+    @Override
+    public String toString() {
+        return "Contacto[celular=" + celularEnmascarado().orElse("") + ", correo=***]";
+    }
 }

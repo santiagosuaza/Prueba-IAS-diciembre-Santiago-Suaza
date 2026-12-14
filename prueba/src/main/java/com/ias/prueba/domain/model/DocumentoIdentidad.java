@@ -17,4 +17,10 @@ public record DocumentoIdentidad(TipoDocumento tipo, String numero) {
     public String enmascarado() {
         return Enmascarador.enmascarar(numero);
     }
+
+    /** R9: nunca imprime el número completo. */
+    @Override
+    public String toString() {
+        return "DocumentoIdentidad[tipo=" + tipo + ", numero=" + enmascarado() + "]";
+    }
 }

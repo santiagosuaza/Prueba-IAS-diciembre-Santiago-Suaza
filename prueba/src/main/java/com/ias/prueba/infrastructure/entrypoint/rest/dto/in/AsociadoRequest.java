@@ -28,4 +28,10 @@ public record AsociadoRequest(
         @NotBlank @Pattern(regexp = "INDEFINIDO|FIJO", message = "debe ser INDEFINIDO o FIJO") String tipoContrato,
         @NotNull @Positive Long salarioNeto,
         @NotNull @PositiveOrZero Long descuentosVigentes) {
+
+    /** R9: sin documento, celular, correo ni salario. */
+    @Override
+    public String toString() {
+        return "AsociadoRequest[tipoDocumento=" + tipoDocumento + ", pagadoraId=" + pagadoraId + "]";
+    }
 }

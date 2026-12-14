@@ -1,6 +1,7 @@
 package com.ias.prueba.infrastructure.persistence;
 
 import com.ias.prueba.domain.port.ConsecutivoPort;
+import java.util.Optional;
 import org.springframework.r2dbc.core.DatabaseClient;
 import org.springframework.stereotype.Component;
 import reactor.core.publisher.Mono;
@@ -35,7 +36,9 @@ public class ConsecutivoAdapter implements ConsecutivoPort {
     private Mono<Long> siguiente(String sql) {
         return databaseClient.sql(sql)
                 .filter(statement -> statement.returnGeneratedValues(COLUMNA))
-                .map(row -> row.get(COLUMNA, Long.class))
-                .one();
+                .map(row -> Optional.ofNullable(row.get(COLUMNA, Long.class)))
+                .one()
+                .flatMap(Mono::justOrEmpty)
+                .switchIfEmpty(Mono.error(new IllegalStateException("La BD no devolvió el consecutivo generado")));
     }
 }
