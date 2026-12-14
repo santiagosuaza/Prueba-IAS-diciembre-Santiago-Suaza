@@ -1,6 +1,8 @@
 # Cómo extender: seguro de desempleo opcional (Anexo E)
 
-Guía paso a paso para agregar el seguro de desempleo sin ayuda. Sigue los pasos en orden: después de cada uno, el proyecto debe compilar (`.\gradlew.bat compileJava`, desde `prueba/`).
+Guía paso a paso para agregar el seguro de desempleo sin ayuda. Sigue los pasos en orden: después de cada uno, el código de producción debe compilar (`.\gradlew.bat compileJava`, desde `prueba/`).
+
+> **Ojo con las pruebas existentes.** Los pasos 2, 4 y 7 agregan un componente a records que las pruebas construyen directamente (`ParametrosLibranza`, `SolicitudCredito`, `RadicarSolicitudComando`). Después de cada uno, `.\gradlew.bat compileTestJava` fallará en `src/test/.../domain/model/DatosPrueba.java`, `SimuladorLibranzaTest.java` y `application/usecase/RadicarSolicitudUseCaseTest.java`. Es lo esperado: agrega el valor nuevo en esos constructores (la tasa `new BigDecimal("1.20")` o `false`) antes de seguir.
 
 ## Qué pide el negocio
 
@@ -53,7 +55,7 @@ Crea `docs/adr/ADR-0NN-seguro-desempleo.md` con la plantilla del Anexo F. Decide
 - `domain/model/ParametrosLibranza.java`: agrega `BigDecimal seguroDesempleoPorMil` y su `Objects.requireNonNull` en el constructor.
 - `infrastructure/config/LibranzaConfig.java`, método `parametrosLibranza`: pásale `p.seguroDesempleoPorMilMensual()`.
 
-> Nunca escribas el 1,20 en el código: es un parámetro del producto y vive en la configuración.
+> Nunca escribas el 1,20 en el código de producción: es un parámetro del producto y vive en la configuración. Las pruebas que construyen `ParametrosLibranza` (`DatosPrueba.java`) sí deben recibirlo: corrígelas ahora (ver el aviso del inicio).
 
 ### 3. Dominio: tipo de seguro y código de rechazo
 - `domain/model/TipoSeguro.java`: agrega `DESEMPLEO`.
