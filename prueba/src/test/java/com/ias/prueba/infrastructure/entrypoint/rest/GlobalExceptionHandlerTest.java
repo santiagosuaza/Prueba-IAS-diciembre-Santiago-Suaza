@@ -122,6 +122,21 @@ class GlobalExceptionHandlerTest {
         assertFalse(String.valueOf(problema.getProperties()).contains("asociado"));
     }
 
+    @Test
+    void dadoSinCredenciales_cuandoSeManeja_entonces401NoAutenticadoYNo500() {
+        // Dado
+        var ex = new org.springframework.security.authentication.AuthenticationCredentialsNotFoundException(
+                "An Authentication object was not found in the SecurityContext");
+
+        // Cuando
+        ProblemDetail problema = handler.noAutenticado(ex);
+
+        // Entonces
+        assertEquals(401, problema.getStatus());
+        assertEquals("No autenticado", problema.getTitle());
+        assertEquals("Autenticación requerida", problema.getDetail());
+    }
+
     @SuppressWarnings("unchecked")
     private static List<ErrorCampo> errores(ProblemDetail problema) {
         return (List<ErrorCampo>) problema.getProperties().get("errores");

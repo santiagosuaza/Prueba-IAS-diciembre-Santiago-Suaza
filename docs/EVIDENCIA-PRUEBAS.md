@@ -1,12 +1,12 @@
-# Evidencia de pruebas (T-01 a T-05)
+# Evidencia de pruebas (T-01 a T-06)
 
-Fecha: 2026-12-14, 09:55. Comando: `./gradlew test` desde `prueba/` (JUnit 5 + Mockito + StepVerifier + `WebTestClient.bindToController`, sin contexto de Spring).
+Fecha: 2026-12-14, 09:59 (T-06 añadida; T-01 a T-05 a las 09:55). Comando: `./gradlew test` desde `prueba/` (JUnit 5 + Mockito + StepVerifier + `WebTestClient.bindToController`, sin contexto de Spring).
 
 ## Resultado real
 
 ```
 > Task :test
-BUILD SUCCESSFUL in 17s
+BUILD SUCCESSFUL in 14s   (91 pruebas, 0 fallidas, 0 omitidas; conteo de build/test-results)
 ```
 
 | Clase de prueba | Capa | Pruebas | Fallidas |
@@ -15,14 +15,16 @@ BUILD SUCCESSFUL in 17s
 | `domain.model.CompromisoTest` | Dominio | 10 | 0 |
 | `domain.model.ParametrosLibranzaTest` | Dominio | 14 | 0 |
 | `application.usecase.RadicarSolicitudUseCaseTest` | Caso de uso | 7 | 0 |
-| `infrastructure.entrypoint.rest.SolicitudControllerTest` | Controller | 8 | 0 |
-| `infrastructure.entrypoint.rest.GlobalExceptionHandlerTest` | Errores | 7 | 0 |
+| `application.usecase.ConsultarSolicitudUseCaseTest` | Caso de uso | 7 | 0 |
+| `infrastructure.entrypoint.rest.SolicitudControllerTest` | Controller | 14 | 0 |
+| `infrastructure.entrypoint.rest.mapper.ConsultaSolicitudRestMapperTest` | Mapper REST | 2 | 0 |
+| `infrastructure.entrypoint.rest.GlobalExceptionHandlerTest` | Errores | 8 | 0 |
 | `infrastructure.entrypoint.rest.dto.in.RadicarSolicitudRequestTest` | DTO | 1 | 0 |
 | `infrastructure.persistence.AsociadoPersistenceAdapterTest` | Persistencia | 4 | 0 |
 | `infrastructure.persistence.SolicitudPersistenceAdapterTest` | Persistencia | 3 | 0 |
 | `infrastructure.security.JwtConfigTest` | Seguridad | 7 | 0 |
 | `infrastructure.security.AnalistaAutenticadoTest` | Seguridad | 2 | 0 |
-| **Total** | | **75** | **0** |
+| **Total** | | **91** | **0** |
 
 ## Criterios y escenarios cubiertos
 
@@ -31,7 +33,10 @@ BUILD SUCCESSFUL in 17s
 | Gherkin 1: Anexo C, 724.042, sin advertencias | `SimuladorLibranzaTest.dadoAso0001EnPag02_...OfertaDelAnexoC` (dominio); `RadicarSolicitudUseCaseTest.dadoAsociadoNuevoDelAnexoC_...` (caso de uso: SOL-26-003990, ASO-0006, vence 2026-12-21); `SolicitudControllerTest.dadoAsociadoDelAnexoC_...201ConLocation...` (201, `Location`, snake_case, `seguros.VIDA_DEUDOR` 7000, `total_a_pagar`) |
 | Gherkin 2: 8 meses en A → B y 0.0145 | Parametrizada en `SimuladorLibranzaTest` (8 meses, 11 m 29 d → B; 12 m exactos → A); caso de uso y controller |
 | Gherkin 3: > 50 % → 422 y no se guarda nada | `SimuladorLibranzaTest` (ASO-0003, 50 % exacto se ofrece, 50 % + 1 peso rechaza); `CompromisoTest`; caso de uso con `verify(never())` sobre `registrar`, `actualizar`, `siguienteAsociado`, `siguienteSolicitud` y `guardar`; controller 422 con `codigo` y `detalle` |
-| Gherkin 4 | Lo cubre T-06 (pendiente) |
+| Gherkin 4: AG-07 pide una de AG-12 → 404 idéntico a inexistente | `ConsultarSolicitudUseCaseTest`: el puerto se llama con `"AG-07"` y vacío → `NoEncontradoException("Solicitud no encontrada")`; puerto defectuoso que devuelve una de AG-12 → el dominio la descarta (mismo error); id `abc` → mismo error. `SolicitudControllerTest` parametrizada (`SOL-26-003989`, `SOL-26-999999`, `abc`) → 404 con cuerpo `{"title":"No encontrado","detail":"Solicitud no encontrada","status":404}` idéntico, sin `asociado` ni `trace` |
+| RN-10 estado al leer (T-06) | Caso de uso con `Clock` fijo en Bogotá: vence 2026-12-11 consultada el 14 → `VENCIDA` con `radicadaLocal` 2026-12-11T10:00-05:00; vence 2026-12-21 → el 20 y el 21 `VIGENTE`, el 22 `VENCIDA` |
+| RN-13 enmascarado (T-06) | `ConsultaSolicitudRestMapperTest`: "1020456789" → "XXXXXX6789", "3157782210" → "XXXXXX2210", sin celular → `null`, seguros como mapa, estado como nombre del enum; controller 200 con `total_a_pagar`, `plazo_meses`, `asociado.tipo_documento` |
+| 401 sin autenticación (T-06) | `GlobalExceptionHandlerTest`: `AuthenticationCredentialsNotFoundException` → 401 "No autenticado"; controller GET y POST → 401 sin invocar el caso de uso |
 | RN-01 convenio (PAG-05 e inexistente) | Dominio y caso de uso (`PAGADORA_SIN_CONVENIO`, mensaje exacto, sin escrituras) |
 | RN-02 rangos de monto y plazo | `ParametrosLibranzaTest` (0, -1, 999.999, 1.000.000, 80.000.000, 80.000.001; plazo 11, 12, 72, 73); controller `monto: 900000` → 400 `campo: monto` |
 | RN-04 C sin antigüedad | ASO-0005 → `SEGMENTO_NO_FINANCIABLE` (dominio y caso de uso) |
@@ -47,3 +52,5 @@ BUILD SUCCESSFUL in 17s
 Ya se recorrió con curl con la app y `pt-mysql` arriba (lo hizo el desarrollador; este agente no lo repitió): 201 del Anexo C (cuota total 724042), 422 `CAPACIDAD_INSUFICIENTE` sin escrituras, 400 con `errores`, 401 sin token y 403 con un rol distinto de ANALISTA. Ninguna respuesta de error traía stacktrace ni mensaje técnico.
 
 Huecos que las pruebas unitarias no cubren (R5): la cadena real de `SecurityWebFilterChain` (401/403), el SQL de Flyway y las consultas R2DBC derivadas contra MySQL, la atomicidad de `ConsecutivoAdapter` y el rollback de `@Transactional`. Los tres primeros se verificaron con curl; la concurrencia de consecutivos queda como riesgo documentado.
+
+T-06 (09:59): la verificación manual por curl de los 4 escenarios Gherkin (incluido el 404 idéntico de AG-07 sobre una de AG-12, contra MySQL real y con la cadena de seguridad real) la hizo el desarrollador al cerrar CRED-201 (BITACORA 09:52). El tester no la repitió: emitir el token requiere `JWT_SECRET` de `.env`, que este agente no lee, y no quedaba tiempo. La consulta R2DBC `buscarPorIdYAgencia` contra MySQL solo está cubierta por ese curl.

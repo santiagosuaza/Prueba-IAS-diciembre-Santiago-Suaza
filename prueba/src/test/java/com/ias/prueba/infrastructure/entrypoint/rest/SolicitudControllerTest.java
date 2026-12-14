@@ -13,6 +13,13 @@ import static org.mockito.Mockito.when;
 import com.ias.prueba.application.usecase.ConsultarSolicitudUseCase;
 import com.ias.prueba.application.usecase.RadicarSolicitudComando;
 import com.ias.prueba.application.usecase.RadicarSolicitudUseCase;
+import com.ias.prueba.application.usecase.SolicitudConsultada;
+import com.ias.prueba.domain.exception.NoEncontradoException;
+import com.ias.prueba.domain.model.Analista;
+import com.ias.prueba.domain.model.EstadoSolicitud;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import org.springframework.security.authentication.AuthenticationCredentialsNotFoundException;
 import com.ias.prueba.domain.exception.DatoInvalidoException;
 import com.ias.prueba.domain.exception.ReglaNegocioException;
 import com.ias.prueba.domain.model.Advertencia;
@@ -166,6 +173,81 @@ class SolicitudControllerTest {
                 .expectBody()
                 .jsonPath("$.errores[0].campo").isEqualTo("monto")
                 .jsonPath("$.errores[0].motivo").isEqualTo("debe estar entre 1000000 y 80000000");
+    }
+
+    @Test
+    void dadoSolicitudDeSuAgencia_cuandoConsulta_entonces200ConJsonSnakeCaseYDatosEnmascarados() {
+        // Dado
+        when(analistaAutenticado.obtener()).thenReturn(Mono.just(analistaAg12()));
+        when(consultarSolicitud.ejecutar("SOL-26-003989", analistaAg12())).thenReturn(Mono.just(
+                new SolicitudConsultada(solicitudAnexoC("SOL-26-003989"), EstadoSolicitud.VENCIDA,
+                        OffsetDateTime.of(2026, 12, 11, 10, 0, 0, 0, ZoneOffset.ofHours(-5)))));
+
+        // Cuando / Entonces
+        consultar("SOL-26-003989")
+                .expectStatus().isOk()
+                .expectHeader().contentType(MediaType.APPLICATION_JSON)
+                .expectBody()
+                .jsonPath("$.id").isEqualTo("SOL-26-003989")
+                .jsonPath("$.estado").isEqualTo("VENCIDA")
+                .jsonPath("$.total_a_pagar").isEqualTo(26065512)
+                .jsonPath("$.plazo_meses").isEqualTo(36)
+                .jsonPath("$.seguros.VIDA_DEUDOR").isEqualTo(7000)
+                .jsonPath("$.asociado.tipo_documento").isEqualTo("CC")
+                .jsonPath("$.asociado.documento").isEqualTo("XXXXXX6789")
+                .jsonPath("$.asociado.celular").isEqualTo("XXXXXX2210");
+    }
+
+    @ParameterizedTest(name = "id={0} -> 404 idéntico")
+    @CsvSource({"SOL-26-003989", "SOL-26-999999", "abc"})
+    void dadoSolicitudDeOtraAgenciaOInexistente_cuandoAg07Consulta_entonces404ConElMismoCuerpo(String id) {
+        // Dado (Gherkin 4): otra agencia, inexistente o mal formado dan el mismo NoEncontradoException
+        Analista ag07 = new Analista("p.vargas", "AG-07");
+        when(analistaAutenticado.obtener()).thenReturn(Mono.just(ag07));
+        when(consultarSolicitud.ejecutar(id, ag07))
+                .thenReturn(Mono.error(new NoEncontradoException("Solicitud no encontrada")));
+
+        // Cuando / Entonces
+        consultar(id)
+                .expectStatus().isNotFound()
+                .expectBody()
+                .json("{\"title\":\"No encontrado\",\"detail\":\"Solicitud no encontrada\",\"status\":404}")
+                .jsonPath("$.asociado").doesNotExist()
+                .jsonPath("$.trace").doesNotExist();
+        verify(consultarSolicitud).ejecutar(id, ag07);
+    }
+
+    @Test
+    void dadoSinAutenticacion_cuandoConsulta_entonces401SinLlamarAlCasoDeUso() {
+        // Dado
+        when(analistaAutenticado.obtener())
+                .thenReturn(Mono.error(new AuthenticationCredentialsNotFoundException("sin JWT")));
+
+        // Cuando / Entonces
+        consultar("SOL-26-003989")
+                .expectStatus().isUnauthorized()
+                .expectBody()
+                .jsonPath("$.title").isEqualTo("No autenticado")
+                .jsonPath("$.detail").isEqualTo("Autenticación requerida");
+        verify(consultarSolicitud, never()).ejecutar(any(), any());
+    }
+
+    @Test
+    void dadoSinAutenticacion_cuandoRadica_entonces401SinLlamarAlCasoDeUso() {
+        // Dado
+        when(analistaAutenticado.obtener())
+                .thenReturn(Mono.error(new AuthenticationCredentialsNotFoundException("sin JWT")));
+
+        // Cuando / Entonces
+        radicar(cuerpo("CC", "\"1020456789\"", "3157782210", 20_000_000))
+                .expectStatus().isUnauthorized()
+                .expectBody()
+                .jsonPath("$.title").isEqualTo("No autenticado");
+        verify(radicarSolicitud, never()).ejecutar(any(), any());
+    }
+
+    private WebTestClient.ResponseSpec consultar(String id) {
+        return cliente.get().uri("/solicitudes/{id}", id).exchange();
     }
 
     private WebTestClient.ResponseSpec radicar(String cuerpo) {
