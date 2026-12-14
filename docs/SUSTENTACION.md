@@ -15,7 +15,8 @@ Formato: unos 10 min de presentación, preguntas, y **un cambio en vivo**. Regla
   - La preaprobación **vence a los 10 días**.
 - **Contexto del incidente:** el 1 de diciembre un analista vio la solicitud de otra agencia. Por eso el aislamiento por agencia es **el requisito más importante** de mi solución, no un detalle.
 - **Qué entregué:**
-  - **CRED-201:** API y persistencia, con 91 pruebas.
+  - **CRED-201:** API y persistencia, con 143 pruebas (incluye el login).
+  - **Después de la entrega:** `POST /auth/login` (ADR-018), paquetes por agregado (ADR-017) y secreto JWT por defecto para desarrollo (ADR-006).
   - **CRED-203:** postmortem, matriz de riesgos y guía de extensión.
   - **CRED-202 (pantalla):** la recorté de forma consciente, porque la prioridad del enunciado es 201 → 203 → 202 (ADR-013).
 
@@ -23,7 +24,8 @@ Formato: unos 10 min de presentación, preguntas, y **un cambio en vivo**. Regla
 - **Hexagonal** en tres capas:
   - `domain`: reglas puras, sin Spring.
   - `application`: dos casos de uso que orquestan y definen la transacción.
-  - `infrastructure`: REST, R2DBC, seguridad y configuración.
+  - `infrastructure`: `entrypoints/web` (REST), `drivenadapters` (R2DBC y configuración), seguridad y configuración.
+- **Paquetes por agregado (ADR-017):** dentro de cada capa, una carpeta por concepto con el mismo nombre (`solicitud`, `asociado`, `pagadora`, `libranza`, `seguro`, `analista`). Los puertos viven junto a su agregado en `gateways/`. Para seguir «solicitud» se abre esa carpeta en cada nivel.
 - **El dominio no conoce frameworks.** La única excepción son los puertos, que devuelven `Mono` de Reactor (ADR-003).
 - **Modelo:**
   - **`SimuladorLibranza`** orquesta el cálculo en este orden: rangos → convenio → segmento → cuota francesa → seguros → compromiso → advertencias.
@@ -36,23 +38,25 @@ Formato: unos 10 min de presentación, preguntas, y **un cambio en vivo**. Regla
 - **Stack:** Java 21, Spring Boot 4, WebFlux, R2DBC y MySQL 8.4, con Flyway por JDBC solo al arrancar.
 
 ### Demo (3 min)
-Antes de la sesión: `docker compose up -d`, `$env:JWT_SECRET` definido, `bootRun` corriendo y los dos tokens ya generados (AG-12 y AG-07). Los comandos están en el README.
+Antes de la sesión: `docker compose up -d` y la app corriendo (IntelliJ o `bootRun`; arranca sin configurar `JWT_SECRET` gracias al valor de desarrollo). En Postman, una petición de login por usuario: `a.mejia` (AG-12) y `p.vargas` (AG-07), clave `demo1234`.
+
+0. **`POST /auth/login`** con `a.mejia` → `200` con `access_token`. Usarlo como Bearer en lo siguiente. Clave mala → `401` «Usuario o clave incorrectos», igual que con un usuario inexistente.
 
 1. **POST con el ejemplo del Anexo C** → `201`, `cuota_total` 724.042 y `compromiso` 0,3986, sin advertencias. Mostrar el header `Location`.
 2. **GET de SOL-26-003989 con el token de AG-12** → `200`, documento `XXXXXX6789`, celular `XXXXXX2210`, estado **VENCIDA**. Vencía el 11 de diciembre: el estado se calcula al leer.
-3. **El mismo GET con el token de AG-07** → `404`. Después, `GET /solicitudes/abc` → **mismo cuerpo**. «Para él, no existe».
+3. **El mismo GET con el token de `p.vargas` (AG-07)** → `404`. Después, `GET /solicitudes/abc` → **mismo cuerpo**. «Para él, no existe».
 4. **ASO-0003 por 20 millones** → `422 CAPACIDAD_INSUFICIENTE`. «Y no se guardó nada: el cálculo va antes de cualquier escritura».
 5. **Sin token** → `401`.
 
 ### Pruebas, seguridad y riesgos (2 min)
-- **Pruebas:** 91 unitarias por capa, que cubren los 4 escenarios Gherkin y los bordes (11 meses y 29 días; 12 meses exactos; 50 % exacto; 50 % + 1 peso; 40 % exacto). Corren con un comando y sin Docker.
+- **Pruebas:** 143 unitarias por capa (48 del login), que cubren los 4 escenarios Gherkin y los bordes (11 meses y 29 días; 12 meses exactos; 50 % exacto; 50 % + 1 peso; 40 % exacto). Corren con un comando y sin Docker.
 - **Rendimiento:** con un script Node a unas 8 peticiones por segundo, el POST dio p95 de **50,1 ms** (meta 300) y el GET **20,0 ms** (meta 150). No hizo falta caché.
 - **Seguridad:**
   - JWT HS256 que exige la claim `agencia`.
   - La agencia sale **del token** y va en el `WHERE`.
   - Los logs no llevan documento, nombre ni celular.
   - El 500 no expone el stacktrace.
-- **Mayor riesgo:** el secreto HS256 compartido (R14). Lo resuelve un IdP con RS256.
+- **Mayor riesgo:** el secreto HS256 compartido (R14), agravado porque en desarrollo tiene un valor por defecto conocido: si alguien despliega sin `JWT_SECRET`, cualquiera con el repo fabrica tokens. Y el login no tiene bloqueo por intentos (R18). Lo resuelve un IdP con RS256.
 
 ---
 
@@ -63,7 +67,7 @@ Antes de la sesión: `docker compose up -d`, `$env:JWT_SECRET` definido, `bootRu
 | 001 | Pruebas unitarias por capa | Rápidas y sin Docker, y aun así verifican JSON, 400 y `ProblemDetail` con `bindToController` | `@SpringBootTest` + Testcontainers: más lento de escribir en 120 min |
 | 003 | WebFlux + R2DBC + MySQL | Pocos hilos atienden el pico, y el proyecto base del equipo ya era reactivo | MVC + JPA: un hilo por petición y "magia" de JPA que no hace falta |
 | 005 | Pagadoras en `application.yml` | El enunciado prohíbe una tercera entidad y pide el Anexo A como configuración | Tabla `pagadora` |
-| 006 | JWT HS256 local + tarea `generarToken` | El contrato pide token "emitido localmente" y prohíbe endpoints extra | `POST /auth/login` + tabla `usuario` |
+| 006 | JWT HS256 local, secreto con valor por defecto solo de desarrollo | El contrato pide token "emitido localmente"; el valor por defecto deja arrancar desde el IDE sin configurar nada | Sin valor por defecto (la app no arranca desde IntelliJ sin configurar la variable) |
 | 007 | Agencia en el `WHERE` + verificación en el dominio + 404 idéntico | La fila ajena nunca sale de la BD; aunque alguien ponga algo delante, el dominio la vuelve a filtrar | Comparar en el controller: es justo lo que la caché saltó el 1 de diciembre |
 | 008 | Sin caché | La medición dio p95 de 20 ms, y una caché arriesga datos personales y estados viejos | Redis con llave `(agencia, id)` |
 | 009 | `BigDecimal`, `HALF_UP` por componente, límite comparado exacto | Reproduce el Anexo C al peso, y el 50 % exacto no se redondea a favor de nadie | `double`, o comparar el valor redondeado a 4 decimales |
@@ -73,6 +77,8 @@ Antes de la sesión: `docker compose up -d`, `$env:JWT_SECRET` definido, `bootRu
 | 013 | Recortar CRED-202 | Prioridad explícita del enunciado | Tres tickets a medias |
 | 015 | Seguros como Strategy (`ReglaSeguro`) | El Anexo E anuncia otro seguro: se agrega con una clase nueva, sin tocar el simulador | Un `if` en el cálculo |
 | 016 | `@JsonNaming` por DTO; rangos en el dominio | La estrategia global no aplica en `bindToController`, y los rangos ya están en la configuración | `@Min`/`@Max` fijos que duplican el Anexo A |
+| 017 | Paquetes por agregado en cada capa; puertos en `gateways/` | El mismo nombre en cada capa ubica todo lo de un concepto; los puertos quedan junto al modelo que sirven | Paquetes por tipo (`model/`, `port/`, `persistence/`) con 26 clases en uno |
+| 018 | `POST /auth/login` con usuarios de demo en `application.yml` (BCrypt) | Se pidió un login como en Postman; en configuración y no en tabla, porque el enunciado limita a dos entidades | Solo `generarToken` (sigue como alternativa) o tabla `usuario` |
 
 ---
 
@@ -159,11 +165,12 @@ El simulador no se toca, y el compromiso lo incluye solo porque suma todos los s
 ### 3.5 Seguridad (10 %)
 
 **¿Qué vulnerabilidades consideraste?**
+- **Login (ADR-018):** claves en BCrypt, no en texto plano; el 401 es idéntico y tarda lo mismo si el usuario no existe (compara contra un hash ficticio), así no se pueden adivinar usuarios; BCrypt corre en `boundedElastic` para no bloquear el event loop; la clave no llega a logs (`toString` enmascarado). Falta: bloqueo por intentos y rate limit (R18).
 - **BOLA / IDOR**, la del incidente: agencia del token en el `WHERE`, verificación en el dominio y 404 idéntico (ajeno, inexistente y mal formado dan el mismo cuerpo, sin pistas).
 - **Autenticación rota:** JWT con firma, expiración y claim `agencia` obligatoria; secreto de al menos 32 bytes o la app no arranca.
 - **Exposición de datos:** documento y celular enmascarados en la respuesta, logs solo con id, agencia y analista, y `toString()` enmascarado.
 - **Errores:** `ProblemDetail` sin stacktrace; el 500 dice "Error interno".
-- **Secretos:** `JWT_SECRET` por variable de entorno y `.env` en `.gitignore`.
+- **Secretos:** `JWT_SECRET` por variable de entorno; en local hay un valor por defecto conocido solo para desarrollo (ADR-006, R14). `.env` en `.gitignore`.
 
 **¿Qué pasa si envío datos maliciosos?**
 - Bean Validation en `AsociadoRequest` rechaza con 400 y la lista `{campo, motivo}`: patrones (`CC|CE|PA`, celular de 10 dígitos, `PAG-\d{2}`), `@Email` y `@Positive`.
@@ -171,6 +178,9 @@ El simulador no se toca, y el compromiso lo incluye solo porque suma todos los s
 - SQL injection: no hay SQL armado con texto. R2DBC usa consultas derivadas con parámetros, y los consecutivos son SQL fijo.
 - JSON malformado → 400 `cuerpo`.
 - Un token con `"agencia":"AG-12"` **firmado por mí** no sirve sin el secreto: firma inválida → 401.
+
+**¿Por qué el login si el enunciado dice que no hay endpoints extra?**
+Fue una desviación consciente, registrada en ADR-018: el token sigue siendo "firmado y emitido localmente", solo que lo emite la API. Los usuarios van en configuración y no en una tabla para no agregar una tercera entidad. La tarea `generarToken` sigue existiendo.
 
 **¿Y si alguien cambia la agencia en el body?**
 No hay campo de agencia en el body. La agencia **solo** sale del token, en `AnalistaAutenticado.obtener()`.
@@ -251,12 +261,13 @@ Método en vivo: primero la prueba roja, luego el cambio mínimo, luego `.\gradl
 ## 5. Qué haría con más tiempo (en orden)
 
 1. **CRED-202**, la pantalla, con datos solo en memoria, limpieza a los 5 minutos y revisión con axe (diseño en ADR-013).
-2. **Prueba automática de la cadena 401/403** (`WebTestClient` + `mockJwt()`) y de los `toString()` enmascarados.
-3. **Integración contra MySQL** (`app_test`): SQL, Flyway, rollback y dos POST simultáneos con el mismo documento (esperado: 201 + 409).
-4. **IdP con RS256**, para quitar el secreto compartido.
-5. **401/403 con cuerpo `ProblemDetail`** (`ServerAuthenticationEntryPoint`).
-6. **Medición en preproducción** con 4 instancias y el generador en otra máquina; métricas p95 en Actuator.
-7. **`@Version` en `asociado`** y reintento acotado ante 409.
+2. **Bloqueo por intentos y rate limit en el login** (R18).
+3. **Prueba automática de la cadena 401/403** (`WebTestClient` + `mockJwt()`) y de los `toString()` enmascarados.
+4. **Integración contra MySQL** (`app_test`): SQL, Flyway, rollback y dos POST simultáneos con el mismo documento (esperado: 201 + 409).
+5. **IdP con RS256**, para quitar el secreto compartido.
+6. **401/403 con cuerpo `ProblemDetail`** (`ServerAuthenticationEntryPoint`).
+7. **Medición en preproducción** con 4 instancias y el generador en otra máquina; métricas p95 en Actuator.
+8. **`@Version` en `asociado`** y reintento acotado ante 409.
 
 ## 6. Limitaciones conocidas (decirlas antes de que las encuentren)
 
@@ -280,7 +291,7 @@ Método en vivo: primero la prueba roja, luego el cambio mínimo, luego `.\gradl
 - **Cómo se verificó:**
   - El ejemplo del Anexo C se calculó a mano antes de codificar: (1,0145)^36 = 1,6790895 → 717.042,37.
   - Cada tarea se cerró con evidencia real: compilación, curl contra la app y MySQL, y consultas a la BD (por ejemplo, el conteo de filas antes y después del 422).
-  - Las 91 pruebas se corrieron desde cero (`--rerun-tasks`).
+  - Las pruebas se corrieron desde cero (`--rerun-tasks`): 91 al entregar, 143 con el login.
   - La medición de carga se hizo sobre la app real.
   - El revisor recorrió el código con greps (bloqueos, imports de framework en el dominio, datos personales en logs).
 - **Qué se corrigió de lo generado:**
@@ -291,7 +302,7 @@ Método en vivo: primero la prueba roja, luego el cambio mínimo, luego `.\gradl
   - un `map` que podía recibir `null` en los consecutivos;
   - una imprecisión en la guía de extensión;
   - un commit que mezcló archivos de dos agentes, ya separado.
-- **Compromiso:** cada línea entregada la puedo recorrer y explicar. Antes de la sesión, hay que repasar `SimuladorLibranza`, `RadicarSolicitudUseCase`, `ConsultarSolicitudUseCase`, `JwtConfig` y `SeguridadConfig`.
+- **Compromiso:** cada línea entregada la puedo recorrer y explicar. Antes de la sesión, hay que repasar `SimuladorLibranza`, `RadicarSolicitudUseCase`, `ConsultarSolicitudUseCase`, `IniciarSesionUseCase`, `CredencialesConfiguracionAdapter`, `JwtEmisorAdapter`, `JwtConfig` y `SeguridadConfig`, y el árbol de paquetes nuevo.
 
 ---
 
