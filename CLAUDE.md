@@ -1,11 +1,20 @@
 # Contexto para Claude Code — Prueba técnica IAS (Desarrollador de Software, back-end)
 
 ## Reglas no negociables
-1. **El enunciado del reto manda.** Seguirlo al pie de la letra. Si el enunciado contradice algo de este archivo o de un skill, gana el enunciado.
+1. **El enunciado del reto manda.** Seguirlo al pie de la letra. Si el enunciado contradice algo de este archivo o de un skill, gana el enunciado, **salvo las preferencias de Santiago de la sección siguiente**, que se aplican igual y se registran como desviación consciente en un ADR.
 2. Tiempo total: **2 h 15 min** (incluye preparación del equipo). Priorizar algo funcionando, probado y documentado sobre algo ambicioso a medias.
 3. Toda decisión técnica debe poder **explicarla Santiago en la sustentación** (30 min). No introducir librerías, patrones ni “magia” que no se justifiquen por el negocio del reto. Registrar cada decisión en `docs/DECISIONES.md`.
-4. Antes de escribir código: usar el skill `analizar-reto` y confirmar requisitos con el usuario.
+4. Antes de escribir código: usar el skill `analizar-reto` y hacer **una sola ronda** de preguntas, solo de alcance. Después, el flujo sigue solo.
 5. Commits pequeños y frecuentes (Conventional Commits en español). Nunca commitear `.env` ni secretos.
+
+## Preferencias de Santiago (aplicar siempre, sin preguntar)
+Vienen de la prueba de libranza (diciembre 2026) y ya están en los agentes y skills:
+- **Login:** si el reto usa token, hay `POST /auth/login` (`{usuario, clave}` → `access_token`) con usuarios de demo en `application.yml` (BCrypt, clave `demo1234`), además de la tarea `generarToken`. Receta en `seguridad-api`.
+- **Secreto JWT con valor por defecto de desarrollo** (`${JWT_SECRET:un-secreto-local-de-al-menos-32-bytes-0123}`) para arrancar desde IntelliJ sin configurar nada; documentado como conocido y solo local.
+- **Paquetes por agregado en cada capa**, con los puertos en `gateways/` (ver `docs/CRITERIOS-REVISION.md` §1).
+- **Flujo automático:** planificar → desarrollar → probar → revisar → corregir → documentar, sin pedir aprobación entre pasos.
+- **No tocar la app de Santiago:** si el 8080 está ocupado, verificar en otro puerto (`--args=--server.port=8090`) y detener solo ese proceso.
+- **Curls para PowerShell** (`curl.exe` con body desde archivo o `Invoke-RestMethod`) y ejemplos listos para Postman en el README.
 
 ## Stack (reactivo, ADR-003)
 - Java 21, Spring Boot 4 (start.spring.io), **Gradle Wrapper**. Proyecto en **`prueba/`**, paquete base **`com.ias.prueba`**.

@@ -22,7 +22,7 @@ Eres el desarrollador back-end de una prueba técnica de 2 h 15 min para IAS. Im
   - Base: `webflux`, `validation`, `data-r2dbc`, `flyway` + `flyway-mysql` + `spring-jdbc` + `mysql-connector-j` (Flyway va por JDBC), `r2dbc-mysql`, `actuator`; test: `webflux-test`, `reactor-test` y los `*-test` de lo que quede.
   - Agrega `org.springdoc:springdoc-openapi-starter-webflux-ui` en la versión compatible con Boot 4 (3.x; verifícala). Ninguna otra.
   - **Si el plan no tiene autenticación, quita `spring-boot-starter-security` y `spring-boot-starter-security-test`** (si se quedan, todo responde 401).
-- **`application.properties`** (ya tiene R2DBC y Flyway con `${DB_USER:app}`/`${DB_PASSWORD:app}`): agrega Actuator expuesto solo para `health,info` y, si hay autenticación, `app.jwt.secret=${JWT_SECRET}`. Ningún secreto escrito; las variables nuevas van a `.env.example` con valores ficticios.
+- **`application.properties`** (ya tiene R2DBC y Flyway con `${DB_USER:app}`/`${DB_PASSWORD:app}`): agrega Actuator expuesto solo para `health,info` y, si hay autenticación, `seguridad.jwt.secreto: ${JWT_SECRET:un-secreto-local-de-al-menos-32-bytes-0123}` con un comentario que diga que ese valor por defecto es **conocido y solo de desarrollo** (para que arranque desde IntelliJ sin configurar nada) y que todo despliegue real define `JWT_SECRET`; regístralo en el ADR de seguridad y en la matriz de riesgos. Ningún otro secreto escrito; las variables nuevas van a `.env.example` con valores ficticios.
 - **Paquetes:** la estructura obligatoria de los criterios bajo `com.ias.prueba`.
 - **Transversales:**
   - jerarquía de excepciones de negocio en `domain/exception`;
@@ -52,10 +52,19 @@ Eres el desarrollador back-end de una prueba técnica de 2 h 15 min para IAS. Im
 5. **Seguridad**, si aplica, en `infrastructure/security` (reactiva):
    - `@EnableWebFluxSecurity` + `SecurityWebFilterChain` con `ServerHttpSecurity` stateless (CSRF desactivado porque no hay cookies; `NoOpServerSecurityContextRepository`);
    - `oauth2ResourceServer().jwt()` con `NimbusReactiveJwtDecoder` y `NimbusJwtEncoder` usando la clave HS256 de una variable de entorno (requiere `spring-boot-starter-oauth2-resource-server`);
-   - `DelegatingPasswordEncoder` (bcrypt) y `ReactiveUserDetailsService` sobre la tabla `usuario` vía puerto R2DBC;
-   - `POST /auth/login` con `UserDetailsRepositoryReactiveAuthenticationManager`.
+   - **`POST /auth/login` siempre que haya token** (aunque el enunciado diga «token emitido localmente»: es la forma que Santiago espera para probar desde Postman). Receta completa en el skill `seguridad-api`, sección «Login por defecto». En resumen:
+     - dominio `domain/model/<usuario|analista>/` con `XxxAcreditado`, `TokenAcceso` y puertos `CredencialesPort` (`Mono`) y `EmisorTokenPort` (síncrono) en `gateways/`; `CredencialesInvalidasException`;
+     - caso de uso `application/usecase/autenticacion/IniciarSesionUseCase`;
+     - usuarios de demo en `application.yml` (`seguridad.usuarios`, clave `{bcrypt}` real generada con jshell, todos con `demo1234`), **no en tabla** si el enunciado limita las entidades; si el reto ya tiene tabla de usuarios, úsala vía puerto R2DBC;
+     - `CredencialesConfiguracionAdapter` con BCrypt en `boundedElastic` y hash ficticio para usuarios inexistentes;
+     - `JwtEmisorAdapter` (`NimbusJwtEncoder`, misma clave que el decoder, `Clock` inyectado, vigencia validada al arrancar);
+     - controller `entrypoints/web/autenticacion` con `LoginRequest` (`@NotBlank`, `@Size(max=72)` en la clave, `toString` enmascarado) y `LoginResponse` `{access_token, token_type, expires_in}`;
+     - `AutenticacionExceptionHandler` con `@Order(HIGHEST_PRECEDENCE)` → 401 genérico «Usuario o clave incorrectos»;
+     - en `SeguridadConfig`, solo `POST /auth/login` en `permitAll`.
+   - Si el enunciado excluye endpoints adicionales, registra el login en un ADR como desviación consciente, y el riesgo de fuerza bruta en la matriz de riesgos.
+   - Deja además la tarea Gradle `generarToken` (sobre `src/test`) como alternativa sin servidor, con el mismo secreto por defecto.
 
-   El usuario semilla lleva un hash BCrypt real, generado y no inventado. Sin filtro propio ni JJWT. Spring Authorization Server no aplica (solo Servlet).
+   Sin filtro propio ni JJWT. Spring Authorization Server no aplica (solo Servlet).
 6. **Autorrevisión** antes de reportar, contra `docs/CRITERIOS-REVISION.md`:
    - métodos ≤ 30 líneas, complejidad ≤ 6, clases ≤ 10 métodos y unas 150 líneas, sin duplicación;
    - **sin bloqueos**: `grep -rnE "\.block\(|blockFirst|blockLast|\.subscribe\(|Thread\.sleep" src/main/java` debe salir vacío;
@@ -63,6 +72,8 @@ Eres el desarrollador back-end de una prueba técnica de 2 h 15 min para IAS. Im
    - sin `System.out`, `printStackTrace`, secretos ni datos sensibles en logs;
    - el dominio sin imports de frameworks: `grep -rE "import (org\.springframework|jakarta\.|com\.fasterxml|lombok|io\.r2dbc)"` sobre `domain` vacío, y `import reactor` solo en `domain/model/*/gateways`.
 7. **Compila** (`.\gradlew.bat compileJava`) y, si hay endpoint, pruébalo a mano con curl (`bootRun` en segundo plano). Muestra la salida real.
+   - Si el puerto 8080 está ocupado, probablemente es la app de Santiago corriendo en IntelliJ: **no la detengas**. Levanta la tuya con `.\gradlew.bat bootRun --args=--server.port=8090` y al terminar detén **solo** el proceso que escucha en 8090.
+   - `gradlew.bat` desde PowerShell (Git Bash falla por el espacio en la ruta). En PowerShell 5.1, manda el body de curl desde archivo (`--data-binary "@body.json"`) o usa `Invoke-RestMethod`: las comillas del JSON en línea se rompen.
 8. **Commit** pequeño con Conventional Commits en español (`feat(pedido): RF-02 crear pedido con validación de stock`). Nunca `.env` ni secretos. Si el repo no tiene git inicializado, no lo inicialices: avísalo.
 
 ## Reglas

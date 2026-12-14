@@ -20,7 +20,16 @@ description: Usar al exponer endpoints, recibir datos de entrada, manejar creden
 
 ## Autenticación (solo si el reto la pide)
 - Stack reactivo: `@EnableWebFluxSecurity` + `SecurityWebFilterChain` (`ServerHttpSecurity`) + `spring-boot-starter-oauth2-resource-server` con JWT (`NimbusReactiveJwtDecoder`), API stateless (`NoOpServerSecurityContextRepository`), CSRF deshabilitado solo por ser API stateless con tokens (justificarlo). Spring Authorization Server **no** aplica: solo funciona sobre Servlet.
-- Usuarios: `ReactiveUserDetailsService` sobre la tabla `usuario` (vía puerto R2DBC) + `UserDetailsRepositoryReactiveAuthenticationManager` en `POST /auth/login`.
+- **Login por defecto (`POST /auth/login`), siempre que el reto use token.** Probado en la prueba de libranza (ADR-018):
+  - Contrato: `{"usuario","clave"}` → 200 `{access_token, token_type: "Bearer", expires_in}`; 400 si falta un campo; 401 `ProblemDetail` «Usuario o clave incorrectos», **idéntico** para usuario inexistente y clave mala.
+  - Hexagonal: puertos `CredencialesPort.autenticar(usuario, clave): Mono<Acreditado>` y `EmisorTokenPort.emitir(acreditado): TokenAcceso` en `domain/model/<agregado>/gateways`; caso de uso `IniciarSesionUseCase` con `switchIfEmpty(Mono.error(new CredencialesInvalidasException(usuario)))`.
+  - Usuarios de demo en `application.yml` (`seguridad.usuarios: [{usuario, clave: "{bcrypt}...", agencia/rol...}]`), con hash BCrypt **real** generado con jshell y clave `demo1234`; uno con rol distinto para probar el 403. Tabla solo si el reto ya la tiene o la pide.
+  - BCrypt cuesta ~100 ms: `Mono.fromCallable(() -> encoder.matches(...)).subscribeOn(Schedulers.boundedElastic())`. Si el usuario no existe, comparar contra un hash ficticio para que el tiempo no revele qué usuarios existen.
+  - Emisor: `NimbusJwtEncoder(new ImmutableSecret<>(clave))` con la **misma** clave y claims que valida el decoder; `Clock` inyectado; `vigencia-horas` validada en el constructor (`IllegalStateException` si ≤ 0, para fallar al arrancar y no con 500 en cada login).
+  - `LoginRequest` con `@NotBlank`, `@Size(max=72)` en la clave (límite de BCrypt) y `toString()` con `clave=****`; el `toString` de las properties enmascara el secreto. Log WARN del intento fallido con el usuario (sin `\r\n`) y nunca la clave.
+  - Handler propio con `@Order(Ordered.HIGHEST_PRECEDENCE)` si el `GlobalExceptionHandler` ya llega a 10 métodos.
+  - `SeguridadConfig`: solo `pathMatchers(HttpMethod.POST, "/auth/login").permitAll()`.
+  - Riesgo a registrar: fuerza bruta (sin bloqueo por intentos ni rate limit); mitigación en producción con IdP corporativo.
 - Contraseñas con `BCryptPasswordEncoder` / `DelegatingPasswordEncoder`. Nunca guardar en texto plano.
 - Autorización por rol con `@PreAuthorize` (`@EnableReactiveMethodSecurity`, métodos que devuelven `Mono`/`Flux`) o reglas `pathMatchers(...).hasRole(...)` en `SecurityWebFilterChain`.
 - **Token emitido localmente (sin login):** Resource Server HS256 con `NimbusReactiveJwtDecoder.withSecretKey(...)` y una herramienta `generarToken` (tarea Gradle sobre `src/test`) que firma con el mismo secreto. El secreto va con **valor por defecto de desarrollo** (`${JWT_SECRET:un-secreto-local-de-al-menos-32-bytes-0123}`, ≥ 32 bytes) y la herramienta usa el mismo por defecto: así la app arranca desde el IDE sin configurar nada (sin él falla con `Could not resolve placeholder 'JWT_SECRET'`). Documentar en el ADR que ese valor es conocido y que todo despliegue real debe definir `JWT_SECRET`.

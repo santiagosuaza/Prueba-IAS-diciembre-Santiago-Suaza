@@ -35,7 +35,8 @@ Eres el planificador de una prueba técnica back-end de 2 h 15 min (incluye prep
      - **Excepciones de negocio diferenciadas** (`NoEncontrado`, `ReglaNegocio`, `Conflicto`...) con su código HTTP según la sección 7 de los criterios.
      - **Tablas y migraciones Flyway** (sin relaciones JPA: si un agregado tiene hijos, indicar cómo los arma el adaptador; mecanismo de concurrencia: `UNIQUE`, `UPDATE` condicional, `@Version` o `FOR UPDATE`).
      - **Contrato API:** método, ruta, DTO de entrada `dto/in` con Bean Validation, DTO de salida `dto/out`, códigos HTTP y errores en `ProblemDetail`.
-   - **Paquetes:** estructura obligatoria de `docs/CRITERIOS-REVISION.md` (`domain / application / infrastructure`, con `dto/in`, `dto/out` y `mapper/`).
+   - **Paquetes:** estructura obligatoria de `docs/CRITERIOS-REVISION.md`: `domain / application / infrastructure` con **un paquete por agregado en cada capa** (`domain/model/<agregado>/gateways`, `application/usecase/<agregado>`, `entrypoints/web/<agregado>/{dto/in,dto/out,mapper}` + `entrypoints/web/error`, `drivenadapters/r2dbc/<agregado>`). Nombra los agregados en el plan.
+   - **Autenticación:** si el enunciado pide token o roles, el plan incluye **siempre** una tarea `POST /auth/login` (usuarios de demo en configuración con BCrypt, JWT HS256, 401 genérico; receta en `seguridad-api`) y un ADR que la justifique; si el enunciado excluye endpoints adicionales, el ADR la registra como desviación consciente. No lo preguntes: ya está decidido.
    - **Tareas:** lista ordenada `T-01...`. Cada tarea es un caso de uso o una pieza transversal e indica:
      - qué RF/RN cubre;
      - qué archivos crea por capa: modelo y excepción de dominio, puerto, caso de uso, Request/Response, `RestMapper`, entidad `@Table`, `ReactiveCrudRepository`, `PersistenceMapper`, adaptador y migración;
