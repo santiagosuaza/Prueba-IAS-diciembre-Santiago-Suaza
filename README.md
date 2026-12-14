@@ -88,13 +88,18 @@ Arquitectura hexagonal (puertos y adaptadores) sobre Spring Boot 4 con WebFlux, 
 
 | Capa | Qué contiene |
 |---|---|
-| `domain/model` | Las reglas del producto, sin Spring: `SimuladorLibranza` (orquesta el cálculo), `CuotaFrancesa`, `Compromiso`, `Segmento`, los seguros (`ReglaSeguro`), `Solicitud` (vencimiento, estado y visibilidad por agencia) y `Asociado` |
-| `domain/port` | Interfaces que el dominio necesita: repositorios, catálogo de pagadoras y consecutivos |
-| `application/usecase` | `RadicarSolicitudUseCase` y `ConsultarSolicitudUseCase`: orquestan y definen la transacción |
-| `infrastructure/entrypoint/rest` | Controller, DTOs de entrada y salida, mappers y `GlobalExceptionHandler` (respuestas `ProblemDetail`) |
-| `infrastructure/persistence` | Entidades y repositorios R2DBC, adaptadores y mappers |
+| `domain/model/<agregado>` | Las reglas del producto, sin Spring, un paquete por agregado: `libranza` (`SimuladorLibranza`, `CuotaFrancesa`, `Compromiso`, `ParametrosLibranza`), `seguro` (`ReglaSeguro` y sus implementaciones), `solicitud` (vencimiento, estado y visibilidad por agencia), `asociado`, `pagadora` (`Segmento`) y `analista` |
+| `domain/model/<agregado>/gateways` | Puertos que el dominio necesita, junto a su agregado: repositorios de asociado y solicitud, consecutivos y catálogo de pagadoras |
+| `domain/exception` | Excepciones de negocio compartidas (404, 422, 400) |
+| `application/usecase/solicitud` | `RadicarSolicitudUseCase` y `ConsultarSolicitudUseCase`: orquestan y definen la transacción |
+| `infrastructure/entrypoints/web/solicitud` | Controller, DTOs de entrada y salida y mappers REST |
+| `infrastructure/entrypoints/web/error` | `GlobalExceptionHandler` (respuestas `ProblemDetail`) y el formato de errores de validación |
+| `infrastructure/drivenadapters/r2dbc/<agregado>` | Entidades, repositorios R2DBC, adaptadores y mappers de persistencia |
+| `infrastructure/drivenadapters/configuracion` | Catálogo de pagadoras leído de `application.yml` |
 | `infrastructure/security` | Validación del JWT, conversión del rol y obtención del analista autenticado |
-| `infrastructure/config` | Parámetros del Anexo A y pagadoras, desde `application.yml` |
+| `infrastructure/config` | Parámetros del Anexo A y armado de beans |
+
+Para seguir un concepto, por ejemplo «solicitud», se abre la carpeta con ese nombre en cada capa ([ADR-017](docs/adr/ADR-017-paquetes-por-agregado.md)).
 
 Decisiones clave:
 

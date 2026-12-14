@@ -2,7 +2,7 @@
 
 Guía paso a paso para agregar el seguro de desempleo sin ayuda. Sigue los pasos en orden: después de cada uno, el código de producción debe compilar (`.\gradlew.bat compileJava`, desde `prueba/`).
 
-> **Ojo con las pruebas existentes.** Los pasos 2, 4 y 7 agregan un componente a records que las pruebas construyen directamente (`ParametrosLibranza`, `SolicitudCredito`, `RadicarSolicitudComando`). Después de cada uno, `.\gradlew.bat compileTestJava` fallará en `src/test/.../domain/model/DatosPrueba.java`, `SimuladorLibranzaTest.java` y `application/usecase/RadicarSolicitudUseCaseTest.java`. Es lo esperado: agrega el valor nuevo en esos constructores (la tasa `new BigDecimal("1.20")` o `false`) antes de seguir.
+> **Ojo con las pruebas existentes.** Los pasos 2, 4 y 7 agregan un componente a records que las pruebas construyen directamente (`ParametrosLibranza`, `SolicitudCredito`, `RadicarSolicitudComando`). Después de cada uno, `.\gradlew.bat compileTestJava` fallará en `src/test/.../fixtures/DatosPrueba.java`, `domain/model/libranza/SimuladorLibranzaTest.java` y `application/usecase/solicitud/RadicarSolicitudUseCaseTest.java`. Es lo esperado: agrega el valor nuevo en esos constructores (la tasa `new BigDecimal("1.20")` o `false`) antes de seguir.
 
 ## Qué pide el negocio
 
@@ -35,7 +35,7 @@ public interface ReglaSeguro {
 }
 ```
 
-Spring junta todos los beans `ReglaSeguro` en una lista y se la entrega a `SimuladorLibranza`, que los suma. **Agregar un seguro es agregar una clase; el simulador no cambia.** Tómalo como modelo: `domain/model/SeguroVidaDeudor.java`.
+Spring junta todos los beans `ReglaSeguro` en una lista y se la entrega a `SimuladorLibranza`, que los suma. **Agregar un seguro es agregar una clase; el simulador no cambia.** Tómalo como modelo: `domain/model/seguro/SeguroVidaDeudor.java`.
 
 Rutas: el código está en `prueba/src/main/java/com/ias/prueba/` y las pruebas en `prueba/src/test/java/com/ias/prueba/`.
 
@@ -52,22 +52,22 @@ Crea `docs/adr/ADR-0NN-seguro-desempleo.md` con la plantilla del Anexo F. Decide
 ```
 
 - `infrastructure/config/LibranzaProperties.java`: agrega el componente `BigDecimal seguroDesempleoPorMilMensual` al record (Spring une `seguro_desempleo_por_mil_mensual` con ese nombre).
-- `domain/model/ParametrosLibranza.java`: agrega `BigDecimal seguroDesempleoPorMil` y su `Objects.requireNonNull` en el constructor.
+- `domain/model/libranza/ParametrosLibranza.java`: agrega `BigDecimal seguroDesempleoPorMil` y su `Objects.requireNonNull` en el constructor.
 - `infrastructure/config/LibranzaConfig.java`, método `parametrosLibranza`: pásale `p.seguroDesempleoPorMilMensual()`.
 
 > Nunca escribas el 1,20 en el código de producción: es un parámetro del producto y vive en la configuración. Las pruebas que construyen `ParametrosLibranza` (`DatosPrueba.java`) sí deben recibirlo: corrígelas ahora (ver el aviso del inicio).
 
 ### 3. Dominio: tipo de seguro y código de rechazo
-- `domain/model/TipoSeguro.java`: agrega `DESEMPLEO`.
-- `domain/model/CodigoRechazo.java`: agrega `SEGURO_DESEMPLEO_NO_APLICA`.
+- `domain/model/seguro/TipoSeguro.java`: agrega `DESEMPLEO`.
+- `domain/model/libranza/CodigoRechazo.java`: agrega `SEGURO_DESEMPLEO_NO_APLICA`.
 
 ### 4. Dominio: la solicitud lleva la elección
-`domain/model/SolicitudCredito.java`: agrega `boolean seguroDesempleo` como último componente del record.
+`domain/model/solicitud/SolicitudCredito.java`: agrega `boolean seguroDesempleo` como último componente del record.
 
 El compilador te marcará los lugares que crean `SolicitudCredito`: hoy es `RadicarSolicitudComando.solicitudCredito(...)` y las pruebas. Arréglalos pasando el valor (en las pruebas existentes, `false`).
 
 ### 5. Dominio: la regla nueva
-Crea `domain/model/SeguroDesempleo.java`, copiando la forma de `SeguroVidaDeudor`:
+Crea `domain/model/seguro/SeguroDesempleo.java`, copiando la forma de `SeguroVidaDeudor`:
 
 ```java
 /** Anexo E: seguro de desempleo opcional, solo para contrato INDEFINIDO. */
@@ -113,9 +113,9 @@ public ReglaSeguro seguroDesempleo(ParametrosLibranza parametros) {
 No toques `simuladorLibranza(...)`: recibe `List<ReglaSeguro>` y Spring agrega el nuevo bean solo.
 
 ### 7. Entrada REST
-- `infrastructure/entrypoint/rest/dto/in/RadicarSolicitudRequest.java`: agrega `Boolean seguroDesempleo` (sin `@NotNull`, porque es opcional). Con `@JsonNaming` en snake_case, el JSON es `"seguro_desempleo": true`.
-- `application/usecase/RadicarSolicitudComando.java`: agrega `boolean seguroDesempleo` y pásalo en `solicitudCredito(fecha)`.
-- `infrastructure/entrypoint/rest/mapper/SolicitudRestMapper.java`, método `aComando`: pasa `Boolean.TRUE.equals(request.seguroDesempleo())`. Así un `null` se vuelve `false`, sin `NullPointerException`.
+- `infrastructure/entrypoints/web/solicitud/dto/in/RadicarSolicitudRequest.java`: agrega `Boolean seguroDesempleo` (sin `@NotNull`, porque es opcional). Con `@JsonNaming` en snake_case, el JSON es `"seguro_desempleo": true`.
+- `application/usecase/solicitud/RadicarSolicitudComando.java`: agrega `boolean seguroDesempleo` y pásalo en `solicitudCredito(fecha)`.
+- `infrastructure/entrypoints/web/solicitud/mapper/SolicitudRestMapper.java`, método `aComando`: pasa `Boolean.TRUE.equals(request.seguroDesempleo())`. Así un `null` se vuelve `false`, sin `NullPointerException`.
 
 La salida no necesita cambios: `aSeguros(...)` ya convierte la lista en `{"VIDA_DEUDOR": 7000, "DESEMPLEO": 24000}`.
 
@@ -128,8 +128,8 @@ ALTER TABLE solicitud ADD COLUMN seguro_desempleo BIGINT NOT NULL DEFAULT 0;
 
 El `DEFAULT 0` deja bien las solicitudes antiguas.
 
-- `infrastructure/persistence/SolicitudEntity.java`: agrega `@Column("seguro_desempleo") long seguroDesempleo` junto a `seguroVidaDeudor`.
-- `infrastructure/persistence/mapper/SolicitudPersistenceMapper.java`:
+- `infrastructure/drivenadapters/r2dbc/solicitud/SolicitudEntity.java`: agrega `@Column("seguro_desempleo") long seguroDesempleo` junto a `seguroVidaDeudor`.
+- `infrastructure/drivenadapters/r2dbc/solicitud/mapper/SolicitudPersistenceMapper.java`:
   - En `aEntidad`, guarda el valor del seguro `DESEMPLEO` (generaliza `valorSeguroVida` a `valorSeguro(seguros, TipoSeguro tipo)`).
   - En `aOferta`, arma la lista con `VIDA_DEUDOR` y agrega `DESEMPLEO` **solo si el valor es mayor que 0**, para que una solicitud sin el seguro siga mostrando únicamente `VIDA_DEUDOR`.
 

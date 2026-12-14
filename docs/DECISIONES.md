@@ -20,6 +20,7 @@ El registro oficial está en [`docs/adr/`](adr/): un archivo por decisión con l
 | [014](adr/ADR-014-verificacion-que-se-probo-y-que-no.md) | Verificación: qué se probó y qué no | pruebas · rendimiento |
 | [015](adr/ADR-015-seguros-como-strategy.md) | Seguros como Strategy (`ReglaSeguro`) | arquitectura |
 | [016](adr/ADR-016-contrato-snake-case-y-rangos-en-el-dominio.md) | Contrato snake_case por DTO; rangos en el dominio | arquitectura |
+| [017](adr/ADR-017-paquetes-por-agregado.md) | Paquetes por agregado en cada capa; puertos en `gateways/` | arquitectura |
 
 ## Problemas encontrados durante el desarrollo
 

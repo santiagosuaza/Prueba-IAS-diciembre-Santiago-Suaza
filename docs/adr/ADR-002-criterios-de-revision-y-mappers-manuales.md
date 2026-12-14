@@ -21,4 +21,4 @@ Opción 1. Límites: método ≤ 30 líneas, complejidad ≤ 6, clase ≤ 10 mé
 Los límites se revisan a mano, no con una herramienta en CI.
 
 ## Evidencia
-`docs/CRITERIOS-REVISION.md`; `infrastructure/entrypoint/rest/mapper/`, `infrastructure/persistence/mapper/`; `docs/REVISION.md`.
+`docs/CRITERIOS-REVISION.md`; `infrastructure/entrypoints/web/solicitud/mapper/`, `infrastructure/drivenadapters/r2dbc/*/mapper/`; `docs/REVISION.md`.

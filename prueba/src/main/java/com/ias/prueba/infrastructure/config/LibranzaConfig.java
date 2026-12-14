@@ -1,10 +1,10 @@
 package com.ias.prueba.infrastructure.config;
 
-import com.ias.prueba.domain.model.ParametrosLibranza;
-import com.ias.prueba.domain.model.ReglaSeguro;
-import com.ias.prueba.domain.model.Segmento;
-import com.ias.prueba.domain.model.SeguroVidaDeudor;
-import com.ias.prueba.domain.model.SimuladorLibranza;
+import com.ias.prueba.domain.model.libranza.ParametrosLibranza;
+import com.ias.prueba.domain.model.libranza.SimuladorLibranza;
+import com.ias.prueba.domain.model.pagadora.Segmento;
+import com.ias.prueba.domain.model.seguro.ReglaSeguro;
+import com.ias.prueba.domain.model.seguro.SeguroVidaDeudor;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.ZoneId;

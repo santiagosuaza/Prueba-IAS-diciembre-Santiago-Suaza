@@ -1,6 +1,6 @@
 package com.ias.prueba.infrastructure.security;
 
-import com.ias.prueba.domain.model.Analista;
+import com.ias.prueba.domain.model.analista.Analista;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.authentication.AuthenticationCredentialsNotFoundException;
 import org.springframework.security.core.context.ReactiveSecurityContextHolder;
