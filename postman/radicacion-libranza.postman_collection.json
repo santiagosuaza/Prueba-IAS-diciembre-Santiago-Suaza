@@ -1,0 +1,950 @@
+{
+  "info": {
+    "name": "Radicación de libranza (IAS)",
+    "description": "Ejecuta primero la carpeta «1. Login»: guarda los tokens en variables de la colección. Luego cualquier otra petición. Clave de todos los usuarios de demo: demo1234.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8080"
+    },
+    {
+      "key": "token_ag12",
+      "value": ""
+    },
+    {
+      "key": "token_ag07",
+      "value": ""
+    },
+    {
+      "key": "token_auditor",
+      "value": ""
+    },
+    {
+      "key": "id_radicada",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Login",
+      "item": [
+        {
+          "name": "Login a.mejia",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "pm.collectionVariables.set(\"token_ag12\", r.access_token);",
+                  "pm.test(\"trae access_token Bearer\", () => { pm.expect(r.access_token).to.be.a(\"string\"); pm.expect(r.token_type).to.eql(\"Bearer\"); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "description": "Analista de AG-12. Guarda {{token_ag12}}.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"usuario\": \"a.mejia\",\n  \"clave\": \"demo1234\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Login p.vargas",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "pm.collectionVariables.set(\"token_ag07\", r.access_token);",
+                  "pm.test(\"trae access_token Bearer\", () => { pm.expect(r.access_token).to.be.a(\"string\"); pm.expect(r.token_type).to.eql(\"Bearer\"); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "description": "Analista de AG-07. Guarda {{token_ag07}}.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"usuario\": \"p.vargas\",\n  \"clave\": \"demo1234\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Login x.auditor",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "pm.collectionVariables.set(\"token_auditor\", r.access_token);",
+                  "pm.test(\"trae access_token Bearer\", () => { pm.expect(r.access_token).to.be.a(\"string\"); pm.expect(r.token_type).to.eql(\"Bearer\"); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "description": "Rol AUDITOR en AG-12, para probar el 403. Guarda {{token_auditor}}.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"usuario\": \"x.auditor\",\n  \"clave\": \"demo1234\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Login clave mala → 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 401\", () => pm.response.to.have.status(401));",
+                  "pm.test(\"mensaje genérico\", () => pm.expect(pm.response.json().detail).to.eql(\"Usuario o clave incorrectos\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"usuario\": \"a.mejia\",\n  \"clave\": \"otra\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Login usuario inexistente → 401 (mismo cuerpo)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 401\", () => pm.response.to.have.status(401));",
+                  "pm.test(\"mismo mensaje que clave mala\", () => pm.expect(pm.response.json().detail).to.eql(\"Usuario o clave incorrectos\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"usuario\": \"nadie\",\n  \"clave\": \"demo1234\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Login vacío → 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Radicar",
+      "item": [
+        {
+          "name": "Anexo C → 201 (724.042)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+                  "const r = pm.response.json();",
+                  "pm.collectionVariables.set(\"id_radicada\", r.id);",
+                  "pm.test(\"cuota_total 724042\", () => pm.expect(r.cuota_total).to.eql(724042));",
+                  "pm.test(\"compromiso 0.3986\", () => pm.expect(r.compromiso).to.eql(0.3986));",
+                  "pm.test(\"header Location\", () => pm.response.to.have.header(\"Location\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_ag12}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"asociado\": {\n    \"tipo_documento\": \"CC\",\n    \"documento\": \"1020456789\",\n    \"nombres\": \"Natalia Ospina Cárdenas\",\n    \"celular\": \"3157782210\",\n    \"correo\": \"natalia.ospina@correo.co\",\n    \"pagadora_id\": \"PAG-02\",\n    \"fecha_ingreso\": \"2024-06-01\",\n    \"tipo_contrato\": \"INDEFINIDO\",\n    \"salario_neto\": 4200000,\n    \"descuentos_vigentes\": 950000\n  },\n  \"monto\": 20000000,\n  \"plazo_meses\": 36\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/solicitudes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "solicitudes"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Capacidad insuficiente → 422",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 422\", () => pm.response.to.have.status(422));",
+                  "pm.test(\"CAPACIDAD_INSUFICIENTE\", () => pm.expect(pm.response.json().codigo).to.eql(\"CAPACIDAD_INSUFICIENTE\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_ag12}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"asociado\": {\n    \"tipo_documento\": \"CE\",\n    \"documento\": \"998812\",\n    \"nombres\": \"Iván Dario Pérez Lugo\",\n    \"celular\": \"3001112233\",\n    \"correo\": \"ivan@correo.co\",\n    \"pagadora_id\": \"PAG-03\",\n    \"fecha_ingreso\": \"2021-08-02\",\n    \"tipo_contrato\": \"INDEFINIDO\",\n    \"salario_neto\": 5600000,\n    \"descuentos_vigentes\": 2300000\n  },\n  \"monto\": 20000000,\n  \"plazo_meses\": 36\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/solicitudes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "solicitudes"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Segmento C con < 12 meses → 422",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 422\", () => pm.response.to.have.status(422));",
+                  "pm.test(\"SEGMENTO_NO_FINANCIABLE\", () => pm.expect(pm.response.json().codigo).to.eql(\"SEGMENTO_NO_FINANCIABLE\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_ag12}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"asociado\": {\n    \"tipo_documento\": \"PA\",\n    \"documento\": \"AQ552190\",\n    \"nombres\": \"Daniela Suárez Peña\",\n    \"celular\": \"3009998877\",\n    \"correo\": \"daniela@correo.co\",\n    \"pagadora_id\": \"PAG-03\",\n    \"fecha_ingreso\": \"2026-09-01\",\n    \"tipo_contrato\": \"FIJO\",\n    \"salario_neto\": 2900000,\n    \"descuentos_vigentes\": 150000\n  },\n  \"monto\": 5000000,\n  \"plazo_meses\": 24\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/solicitudes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "solicitudes"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Pagadora sin convenio → 422",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 422\", () => pm.response.to.have.status(422));",
+                  "pm.test(\"PAGADORA_SIN_CONVENIO\", () => pm.expect(pm.response.json().codigo).to.eql(\"PAGADORA_SIN_CONVENIO\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_ag12}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"asociado\": {\n    \"tipo_documento\": \"CC\",\n    \"documento\": \"55555555\",\n    \"nombres\": \"Prueba Sin Convenio\",\n    \"celular\": \"3001234567\",\n    \"correo\": \"p@correo.co\",\n    \"pagadora_id\": \"PAG-05\",\n    \"fecha_ingreso\": \"2020-01-01\",\n    \"tipo_contrato\": \"INDEFINIDO\",\n    \"salario_neto\": 4000000,\n    \"descuentos_vigentes\": 0\n  },\n  \"monto\": 5000000,\n  \"plazo_meses\": 24\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/solicitudes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "solicitudes"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Plazo fuera de rango → 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_ag12}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"asociado\": {\n    \"tipo_documento\": \"CC\",\n    \"documento\": \"1020456789\",\n    \"nombres\": \"Natalia Ospina Cárdenas\",\n    \"celular\": \"3157782210\",\n    \"correo\": \"natalia.ospina@correo.co\",\n    \"pagadora_id\": \"PAG-02\",\n    \"fecha_ingreso\": \"2024-06-01\",\n    \"tipo_contrato\": \"INDEFINIDO\",\n    \"salario_neto\": 4200000,\n    \"descuentos_vigentes\": 950000\n  },\n  \"monto\": 20000000,\n  \"plazo_meses\": 6\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/solicitudes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "solicitudes"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Rol AUDITOR → 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 403\", () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_auditor}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"asociado\": {\n    \"tipo_documento\": \"CC\",\n    \"documento\": \"1020456789\",\n    \"nombres\": \"Natalia Ospina Cárdenas\",\n    \"celular\": \"3157782210\",\n    \"correo\": \"natalia.ospina@correo.co\",\n    \"pagadora_id\": \"PAG-02\",\n    \"fecha_ingreso\": \"2024-06-01\",\n    \"tipo_contrato\": \"INDEFINIDO\",\n    \"salario_neto\": 4200000,\n    \"descuentos_vigentes\": 950000\n  },\n  \"monto\": 20000000,\n  \"plazo_meses\": 36\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/solicitudes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "solicitudes"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Sin token → 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 401\", () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"asociado\": {\n    \"tipo_documento\": \"CC\",\n    \"documento\": \"1020456789\",\n    \"nombres\": \"Natalia Ospina Cárdenas\",\n    \"celular\": \"3157782210\",\n    \"correo\": \"natalia.ospina@correo.co\",\n    \"pagadora_id\": \"PAG-02\",\n    \"fecha_ingreso\": \"2024-06-01\",\n    \"tipo_contrato\": \"INDEFINIDO\",\n    \"salario_neto\": 4200000,\n    \"descuentos_vigentes\": 950000\n  },\n  \"monto\": 20000000,\n  \"plazo_meses\": 36\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/solicitudes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "solicitudes"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Consultar",
+      "item": [
+        {
+          "name": "AG-12 su solicitud → 200 (enmascarada)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "pm.test(\"documento enmascarado\", () => pm.expect(JSON.stringify(r)).to.include(\"XXXXXX6789\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_ag12}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/solicitudes/SOL-26-003989",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "solicitudes",
+                "SOL-26-003989"
+              ]
+            }
+          }
+        },
+        {
+          "name": "La recién radicada → 200 VIGENTE",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"VIGENTE\", () => pm.expect(pm.response.json().estado).to.eql(\"VIGENTE\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_ag12}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/solicitudes/{{id_radicada}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "solicitudes",
+                "{{id_radicada}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "AG-07 la de AG-12 → 404",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 404\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_ag07}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/solicitudes/SOL-26-003989",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "solicitudes",
+                "SOL-26-003989"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Id inexistente → 404 (mismo cuerpo)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 404\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_ag07}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/solicitudes/SOL-26-999999",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "solicitudes",
+                "SOL-26-999999"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Id mal formado → 404 (mismo cuerpo)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 404\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_ag07}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/solicitudes/cualquier-cosa",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "solicitudes",
+                "cualquier-cosa"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Rol AUDITOR → 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 403\", () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_auditor}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/solicitudes/SOL-26-003989",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "solicitudes",
+                "SOL-26-003989"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Sin token → 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 401\", () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "auth": {
+              "type": "noauth"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/solicitudes/SOL-26-003989",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "solicitudes",
+                "SOL-26-003989"
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

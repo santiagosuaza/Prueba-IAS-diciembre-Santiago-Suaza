@@ -73,6 +73,8 @@ $env:TOKEN = .\gradlew.bat -q generarToken --args="l.rendon AG-12 ANALISTA"   # 
 
 ## Ejemplos
 
+**Postman:** importa [`postman/radicacion-libranza.postman_collection.json`](postman/radicacion-libranza.postman_collection.json). Ejecuta primero la carpeta «1. Login» (guarda los tokens en variables) y luego cualquier otra petición; cada una trae su prueba del código esperado.
+
 ```powershell
 # Radicar el ejemplo del Anexo C → 201 con cuota_total 724042
 curl.exe -s -X POST http://localhost:8080/solicitudes `
