@@ -135,7 +135,7 @@ Puertos:
 
 Convención para todas las tareas: el desarrollador implementa y hace el commit; el tester escribe las pruebas de los criterios de aceptación (patrón `dado_cuando_entonces`, `StepVerifier`, `bindToController`). Los tiempos ya incluyen la ronda de pruebas.
 
-### T-01 · Esqueleto del proyecto, configuración y manejo de errores (08:58 a 09:08, 10 min)
+### [x] T-01 · Esqueleto del proyecto, configuración y manejo de errores (08:58 a 09:08, 10 min)
 - **Cubre:** RF-03 (configuración), RF-05 (dependencias), RF-06, RNF-08.
 - **Acciones:**
   - `git init` en la raíz del kit si no existe; `.gitignore` (`.env`, `build/`, `.gradle/`, `bin/`, `.idea/`).
@@ -153,7 +153,7 @@ Convención para todas las tareas: el desarrollador implementa y hace el commit;
   - Dado un error de Bean Validation sobre `asociado.salarioNeto`, entonces `campo = "asociado.salario_neto"`.
 - **Commit:** `chore: esqueleto, configuración del Anexo A y manejo de errores`.
 
-### T-02 · Dominio: simulación de la oferta (09:08 a 09:20, 12 min)
+### [x] T-02 · Dominio: simulación de la oferta (09:08 a 09:20, 12 min)
 - **Cubre:** RN-01 a RN-09, RN-16 (cálculo puro, sin E/S).
 - **Archivos (`domain/model`):** `Segmento`, `Pagadora`, `TipoContrato`, `DatosLaborales`, `ParametrosLibranza`, `CuotaFrancesa`, `TipoSeguro`, `Seguro`, `ReglaSeguro`, `SeguroVidaDeudor`, `SolicitudCredito`, `Compromiso`, `Advertencia`, `CodigoRechazo`, `Oferta`, `SimuladorLibranza`.
 - **Patrón:** Strategy `ReglaSeguro` (lista inyectada), para que `SimuladorLibranza` cumpla complejidad ≤ 6 y no cambie al agregar el seguro de desempleo.
