@@ -29,6 +29,14 @@ management:
 seguridad:
   jwt:
     secreto: ${JWT_SECRET:un-secreto-local-de-al-menos-32-bytes-0123}  # valor por defecto solo para desarrollo local (ADR-006)
+    vigencia-horas: 8
+  # Claves de demostración (todas "demo1234", guardadas solo como hash BCrypt); en producción, IdP corporativo (ADR-018)
+  usuarios:
+    - { usuario: l.rendon,   clave: "{bcrypt}$2a$10$S2k5W7mS..RHe8L12neFCOidAKnyOvC4Vu1mUYbCHnJ4IuHUu93Wy", agencia: AG-12, rol: ANALISTA }
+    - { usuario: a.mejia,    clave: "{bcrypt}$2a$10$YYmsS8NfH8nrTEjZd13P.eyv.e78gqbucXyPMMfcIYhz.VdBk9Tw6", agencia: AG-12, rol: ANALISTA }
+    - { usuario: p.vargas,   clave: "{bcrypt}$2a$10$GMU0uCicMvlS8Fvnjuai1u9MaxxtttWPqSrznO2x6XsQzG7sMrk7W", agencia: AG-07, rol: ANALISTA }
+    - { usuario: m.quintero, clave: "{bcrypt}$2a$10$MVgtR7Qk5V2WI4hhB8a7yu65dBvJJjeK.uVY6Jz0bxnXt6IWvf1lK", agencia: AG-03, rol: ANALISTA }
+    - { usuario: x.auditor,  clave: "{bcrypt}$2a$10$3AvTrG4wEo5yb8pkrZkg5..A.GoeISCzhUSx5eDnPMe8Ubjgw/eZy", agencia: AG-12, rol: AUDITOR }
 
 # Anexo A: parámetros del producto (copiado del enunciado) + pagadoras del Anexo B (ADR-005)
 libranza:

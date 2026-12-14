@@ -3,6 +3,7 @@ package com.ias.prueba.infrastructure.security;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.convert.converter.Converter;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AbstractAuthenticationToken;
 import org.springframework.security.config.annotation.web.reactive.EnableWebFluxSecurity;
 import org.springframework.security.config.web.server.ServerHttpSecurity;
@@ -13,7 +14,8 @@ import reactor.core.publisher.Mono;
 
 /**
  * Cadena de seguridad reactiva y stateless (RF-05, RN-15). Sin token o token inválido → 401; rol distinto de
- * ANALISTA → 403. CSRF desactivado porque no hay cookies de sesión: el token viaja en el header Authorization.
+ * ANALISTA → 403. POST /auth/login es público (ADR-018). CSRF desactivado porque no hay cookies de sesión: el token
+ * viaja en el header Authorization.
  */
 @Configuration
 @EnableWebFluxSecurity
@@ -34,6 +36,7 @@ public class SeguridadConfig {
                 .securityContextRepository(NoOpServerSecurityContextRepository.getInstance())
                 .authorizeExchange(rutas -> rutas
                         .pathMatchers(RUTAS_PUBLICAS).permitAll()
+                        .pathMatchers(HttpMethod.POST, "/auth/login").permitAll()
                         .pathMatchers("/solicitudes/**").hasRole("ANALISTA")
                         .anyExchange().authenticated())
                 .oauth2ResourceServer(recurso -> recurso.jwt(jwt -> jwt.jwtAuthenticationConverter(conversorJwt)))
