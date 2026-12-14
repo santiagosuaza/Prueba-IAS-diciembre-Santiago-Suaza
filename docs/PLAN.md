@@ -187,7 +187,7 @@ Convención para todas las tareas: el desarrollador implementa y hace el commit;
   - Verificación manual: `bootRun` aplica V1 y V2; `SELECT cuota_total FROM solicitud WHERE id='SOL-26-003989'` = 724042.
 - **Commit:** `feat(persistencia): tablas, semilla y adaptadores R2DBC`.
 
-### T-04 · Caso de uso Radicar + POST /solicitudes de punta a punta (09:30 a 09:42, 12 min)
+### [x] T-04 · Caso de uso Radicar + POST /solicitudes de punta a punta (09:30 a 09:42, 12 min)
 - **Cubre:** RF-01, RF-04, RN-01 a RN-12, RN-14, RN-16.
 - **Archivos:**
   - `application/usecase/{RadicarSolicitudComando (asociado + monto + plazo), RadicarSolicitudUseCase}`.
@@ -211,7 +211,7 @@ Convención para todas las tareas: el desarrollador implementa y hace el commit;
   - Dado `monto: 900000` → 400 con `campo: "monto"`.
 - **Commit:** `feat(radicacion): POST /solicitudes con cálculo, capacidad y alta o actualización del asociado`.
 
-### T-05 · Seguridad: JWT local, roles y herramienta de token (09:42 a 09:50, 8 min)
+### [x] T-05 · Seguridad: JWT local, roles y herramienta de token (09:42 a 09:50, 8 min)
 - **Cubre:** RF-05, RN-15, RNF-05.
 - **Archivos:** `security/{SeguridadConfig, JwtConfig, AnalistaAutenticado}`; `src/test/java/.../herramientas/GenerarToken` + tarea `generarToken` (`JavaExec`) en `build.gradle` (`.\gradlew.bat generarToken --args="l.rendon AG-12 ANALISTA"`).
 - **Criterios de aceptación:**
