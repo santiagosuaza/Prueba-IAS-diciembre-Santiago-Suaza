@@ -99,3 +99,114 @@ Solo hay una imprecisión:
 - **Escaneo de vulnerabilidades (OWASP dependency-check):** no se ejecutó; está anotado como R17 en `docs/RIESGOS.md`.
 - **No revisados por instrucción:** README.md, BITACORA.md y `docs/adr/` (T-09 en curso); POSTMORTEM.md y MATRIZ-RIESGOS.md no se contrastaron línea por línea.
 - **Pruebas de T-06:** el tester estaba escribiendo mientras revisaba (`ConsultarSolicitudUseCaseTest`, `ConsultaSolicitudRestMapperTest` y cambios en `SolicitudControllerTest` sin commitear). Compilaban y pasaban en el momento de la revisión, pero pueden cambiar después.
+
+---
+
+# Revisión del login y de ADR-017
+
+> Revisor: agente `revisor` (solo lectura). Fecha: 2026-12-14, alrededor de las 16:00. Alcance: commits `e8dda00` (ADR-017, paquetes por agregado), `2dcbd62` (feat login), `d9676a5` (ADR-018 + README) y `4bb38ba` (pruebas del login), contra `docs/CRITERIOS-REVISION.md`. ADR-018 (endpoint fuera del alcance literal, usuarios de demo en configuración, sin límite de intentos) y ADR-006 (secreto por defecto de desarrollo) se tratan como decisiones documentadas.
+
+## L1. Veredicto
+
+**⚠️ Cumple con observaciones. No hay hallazgos bloqueantes.** `clean build` en verde con **139 pruebas, 0 fallos, 0 errores y 0 omitidas** (91 previas + 48 del login). Todas las revisiones automáticas salen limpias. La seguridad del login está bien resuelta:
+
+| Punto de seguridad pedido | Estado | Evidencia |
+|---|---|---|
+| La clave no llega a logs ni respuestas | ✅ | `LoginRequest.java:16-19` (`toString` con `clave=****`); `AutenticacionExceptionHandler.java:26` solo loguea el usuario (saneado de `\r\n`); `ErroresValidacion.java:29-31` devuelve campo y motivo, nunca el valor rechazado; `GlobalExceptionHandler.java:45` loguea `getReason()`, no el cuerpo. grep `log.*(clave\|token\|request)` en `src/main` → vacío |
+| 401 idéntico para usuario inexistente y clave mala | ✅ | Ambos casos salen como `Mono.empty()` del mismo `return` (`CredencialesConfiguracionAdapter.java:48`) y como la misma excepción con un mensaje constante (`IniciarSesionUseCase.java:27`, `CredencialesInvalidasException.java:11`). La respuesta no lleva el usuario (`AutenticacionControllerTest`: `$.usuario` no existe) |
+| Mismo tiempo en los dos casos | ✅ | Si el usuario no existe, se compara contra un hash ficticio del mismo codificador (`CredencialesConfiguracionAdapter.java:34,46-47`), con coste 10 igual que los hashes del yml (`$2a$10$`). Hay prueba con `verify(...matches("demo1234", HASH_FICTICIO))` |
+| BCrypt fuera del event loop | ✅ | `CredencialesConfiguracionAdapter.java:39-41` (`fromCallable` + `subscribeOn(boundedElastic)`). Una prueba comprueba el nombre del hilo (`dadoCredenciales_cuandoAutentica_entoncesComparaLaClaveFueraDelEventLoop`) |
+| Solo `POST /auth/login` es público | ✅ con observación | `SeguridadConfig.java:39`: `pathMatchers(HttpMethod.POST, "/auth/login")`. Otros métodos y rutas de `/auth/**` caen en `anyExchange().authenticated()` (línea 41). Falta una prueba automatizada (ver Me-L3) |
+| Token válido para el decoder existente | ✅ | `JwtEmisorAdapter.java:31` usa `JwtConfig.clave(...)` y las mismas claims (`sub`, `agencia`, `rol`, `iat`, `exp`). `JwtEmisorAdapterTest` lo decodifica con `new JwtConfig().jwtDecoder(SECRETO)` real, lo convierte con `conversorJwt()` y obtiene `ROLE_ANALISTA`. Con otro secreto da `BadJwtException` |
+| Hashes en `application.yml`, no claves | ✅ | `application.yml:35-39`: cinco `{bcrypt}$2a$10$...`. grep `clave:` sin `{bcrypt}` → vacío. Comprobé con jshell y `spring-security-crypto-7.2.0` que **los cinco hashes coinciden con `demo1234`** (la prueba solo cubre el de `l.rendon`) |
+
+## L2. Tabla por sección de `docs/CRITERIOS-REVISION.md`
+
+| Sección | Estado | Evidencia |
+|---|---|---|
+| 1. Arquitectura (ADR-017) | ✅ | El árbol de `src/main/java/com/ias/prueba` coincide con la estructura obligatoria: `domain/model/{analista,asociado,libranza,pagadora,seguro,solicitud}`, con `gateways/` donde hay puertos; `application/usecase/{autenticacion,solicitud}`; `infrastructure/entrypoints/web/{autenticacion,solicitud,error}`; `drivenadapters/{r2dbc/{asociado,solicitud},configuracion}`. grep de imports de framework en `/domain/` → vacío; `import reactor` fuera de `/gateways/` → vacío; `@Table\|ReactiveCrudRepository` fuera de `/drivenadapters/` → vacío; grep de paquetes viejos (`domain.port`, `entrypoint.rest`, `infrastructure.persistence`) en `src` → vacío. Las pruebas siguen el mismo árbol. Observación: `JwtEmisorAdapter` implementa un gateway pero está en `security/` (Me-L4) |
+| 2. Controllers | ✅ | `AutenticacionController.java:27-31`: `@Valid @RequestBody LoginRequest` → caso de uso → mapper → `ResponseEntity.ok`. Sin `if`; solo DTOs (`record`) |
+| 3. Casos de uso | ✅ | `IniciarSesionUseCase.java:26-29`: un único `ejecutar`, de 3 líneas; `switchIfEmpty(Mono.error(() -> ...))`. `map` es correcto porque `EmisorTokenPort.emitir` es síncrono (`EmisorTokenPort.java:9`). Inyección por constructor. Sin `@Transactional` porque no toca la BD (está justificado en el javadoc, línea 12). Sin imports de HTTP, R2DBC ni REST (grep vacío) |
+| 4. Dominio | ✅ | `AnalistaAcreditado.java:8-14` y `TokenAcceso.java:8-16` son value objects con invariantes en el constructor compacto (`requireNonNull`, no vacío, vigencia > 0), sin setters y solo con `java.*`. Los puertos `CredencialesPort` y `EmisorTokenPort` están en `analista/gateways` |
+| 5. Persistencia | N/A | El login no persiste (ADR-018: usuarios en configuración). El adaptador de configuración solo lee datos y compara |
+| 6. DTOs y mapeos | ✅ | `dto/in/LoginRequest` con `@JsonIgnoreProperties(ignoreUnknown = true)` (línea 10) y `@NotBlank @Size` (líneas 13-14); `dto/out/LoginResponse` en snake_case; `AutenticacionRestMapper.java:15-17` solo copia campos. El grep `-L` de `dto/in` → vacío |
+| 7. Manejo de errores | ✅ | `CredencialesInvalidasException` (hereda de `NegocioException`) → 401 `ProblemDetail` (`AutenticacionExceptionHandler.java:24-30`) en WARN; 400 por validación o JSON mal formado; 500 genérico sin traza (las tres cosas están probadas en `AutenticacionControllerTest`). Separar el handler con `@Order(HIGHEST_PRECEDENCE)` (línea 19) respeta el límite de 10 métodos de `GlobalExceptionHandler` (§9) |
+| 8. Null-safety | ✅ | grep `.get()\|get(0)\|Mono.just(null\|return null` → vacío. `Optional.ofNullable(usuarios.get(usuario))` + `Mono::justOrEmpty` (`CredencialesConfiguracionAdapter.java:41,45`); `usuarios == null ? List.of()` (`SeguridadProperties.java:14`) |
+| 9. Calidad | ✅ | Clases nuevas: la más grande tiene 54 líneas (`CredencialesConfiguracionAdapter`); ningún método pasa de 12 líneas y la complejidad máxima es 2 (`SeguridadProperties` con `?:`; `TokenAcceso` con 2 `if`). Sin duplicación relevante |
+| 10. Pruebas | ✅ con observación | 48 pruebas nuevas por capa: dominio (`AnalistaAcreditadoTest`, `TokenAccesoTest`, `CredencialesInvalidasExceptionTest`), caso de uso con StepVerifier, adaptadores (`CredencialesConfiguracionAdapterTest`, `JwtEmisorAdapterTest`), controller con `bindToController`, DTO, mapper y handler. Todas siguen el patrón BDD `dado_cuando_entonces` con `// Dado/Cuando/Entonces`. Hay bordes (50/72 caracteres) con `@ParameterizedTest`. Sin `@SpringBootTest`, `.block()` ni `assertNotNull` (grep vacío). Faltan la prueba de la cadena de seguridad (Me-L3) y la de la vigencia inválida (Me-L1) |
+| 11. Seguridad | ⚠️ | Login: ✅ (tabla L1). Pero el criterio "sin secretos hardcodeados" choca con el secreto JWT por defecto en `application.yml:31` (Ma-L1), que ahora firma también los tokens del login. Falta registrar en RIESGOS el riesgo de fuerza bruta (Me-L5) |
+| 12. Build | ✅ | `.\gradlew.bat clean build` → `BUILD SUCCESSFUL in 38s`, 139/139. No hay dependencias nuevas: `spring-security-crypto` y `NimbusJwtEncoder` ya vienen con los starters de security y oauth2-resource-server |
+
+### Salida de las revisiones automáticas (desde `prueba/`, 2026-12-14)
+```
+== 1 dominio frameworks            (vacío)
+== 2 reactor fuera de gateways     (vacío)
+== 3 application HTTP/R2DBC/REST   (vacío)
+== 4 @Table fuera de drivenadapters(vacío)
+== 5 bloqueos                      (vacío)
+== 6 null                          (vacío)
+== 7 MethodArgumentNotValidException (vacío)
+== 8 sysout: solo src/test/.../herramientas/GenerarToken.java:30,33 (CLI de ADR-006, no es defecto)
+== 9 secretos
+IniciarSesionUseCase.java:22,28 / AutenticacionRestMapper.java:9 / AnalistaAutenticado.java:12  (falsos positivos: "token" en nombres)
+application.yml:8,13   password: ${DB_PASSWORD:app}
+application.yml:31     secreto: ${JWT_SECRET:un-secreto-local-de-al-menos-32-bytes-0123}   -> Ma-L1
+== 9b clave: sin {bcrypt} en resources (vacío)
+== 10 @Autowired                   (vacío)
+== 11 dto/in sin JsonIgnoreProperties (vacío)
+== 12 @SpringBootTest/@WebFluxTest/@DataR2dbcTest (vacío)
+== 13 .block() en pruebas          (vacío)
+== 14 assertNotNull                (vacío)
+== 15 Mono/Flux sin StepVerifier   (vacío)
+== 16 tamaño (top): RadicarSolicitudUseCase 108, GlobalExceptionHandler 106, SolicitudPersistenceMapper 72, SolicitudRestMapper 69, JwtConfig 67
+== 17 paquetes anteriores a ADR-017 en src (vacío)
+== 18 log de clave/token/request   (vacío)
+jshell (spring-security-crypto 7.2.0): los 5 hashes del yml -> matches("demo1234") = true
+clean build: BUILD SUCCESSFUL in 38s · tests 139 · fallos 0 · errores 0 · omitidas 0
+```
+
+## L3. Hallazgos priorizados
+
+**Bloqueantes: ninguno.**
+
+### Ma-L1 · Mayor · Sin secretos hardcodeados (§11) · `desarrollador`
+- **Dónde:** `prueba/src/main/resources/application.yml:31`, `secreto: ${JWT_SECRET:un-secreto-local-de-al-menos-32-bytes-0123}`. El comentario de la línea 28 dice "Sin valor por defecto", lo que contradice la línea 31.
+- **Por qué:** es una decisión documentada (ADR-006, línea 25), pero contradice un criterio obligatorio, y el login la agrava. Si la app arranca sin `JWT_SECRET`, firma y acepta tokens con un secreto público en el repositorio: cualquiera puede fabricar un token de cualquier agencia (R14) sin pasar por `/auth/login`. Un evaluador lo ve con el grep de secretos del criterio §11. Además, la revisión anterior afirmaba "`JWT_SECRET` sin valor por defecto" y ya no es cierto (el valor por defecto llegó en `5159959`).
+- **Corrección sugerida:** quitar el valor por defecto (`secreto: ${JWT_SECRET}`). El README ya define `$env:JWT_SECRET` (línea 31) y `JwtConfig.clave` falla al arrancar si falta o es corto. Si se quiere mantener la comodidad del IDE, pasarlo a un perfil `local` (`application-local.yml`) y corregir el comentario de la línea 28. Actualizar ADR-006.
+
+### Me-L1 · Menor · Configuración validada al arrancar / errores (§7, §8) · `desarrollador` (+ `tester` para la prueba). Hallazgo conocido del tester
+- **Dónde:** `JwtEmisorAdapter.java:33`: `Duration.ofHours(propiedades.jwt().vigenciaHoras())` sin validar. `SeguridadProperties.java:17`: `int vigenciaHoras` (si falta la propiedad, vale 0). `TokenAcceso.java:13`: `expiraEnSegundos <= 0` lanza `IllegalArgumentException`.
+- **Por qué:** con `vigencia-horas` en 0, negativa o ausente, la app arranca bien, pero **cada login responde 500 "Error interno"**: la excepción salta en `emitir`, dentro del `map` de `IniciarSesionUseCase.java:28`, y llega a `GlobalExceptionHandler.inesperado`. Un error de configuración debería fallar al arrancar. Lo mismo pasa con un hash del yml sin prefijo `{bcrypt}`: comprobé con jshell que `DelegatingPasswordEncoder.matches` lanza `IllegalArgumentException` y daría 500 solo para ese usuario. Se clasifica como Menor porque con la configuración entregada (`vigencia-horas: 8` y los cinco hashes válidos) no ocurre.
+- **Corrección sugerida:** en el constructor de `JwtEmisorAdapter`, o en el constructor compacto de `SeguridadProperties.Jwt`, `if (vigenciaHoras <= 0) throw new IllegalStateException("seguridad.jwt.vigencia-horas debe ser positiva")`, igual que `JwtConfig.clave` con el secreto corto. Opcionalmente, en `CredencialesConfiguracionAdapter`, exigir que cada `clave` empiece por `{bcrypt}`. Prueba (`tester`): `dadoVigenciaCero_cuandoSeCreaElEmisor_entoncesIllegalState` con `@ParameterizedTest` (0, -1).
+
+### Me-L2 · Menor · Datos sensibles en logs (§7, §11), preventivo · `desarrollador`
+- **Dónde:** `SeguridadProperties.java:17`: `record Jwt(String secreto, int vigenciaHoras)` usa el `toString()` automático, y `SeguridadProperties` (línea 11) lo incluye en el suyo.
+- **Por qué:** `UsuarioDemo` sí oculta el hash (líneas 23-26), pero `Jwt` imprimiría el secreto HS256 completo en cualquier `log.debug("{}", propiedades)` o en un mensaje de error de binding. Hoy nadie lo loguea (grep vacío) y actuator solo expone `health`, así que es preventivo.
+- **Corrección sugerida:** sobrescribir `Jwt.toString()` → `"Jwt[secreto=****, vigenciaHoras=" + vigenciaHoras + "]"`.
+
+### Me-L3 · Menor · Pruebas por capa (§10): cadena de seguridad · `tester`
+- **Dónde:** `SeguridadConfig.java:39-41`. Ninguna prueba ejercita la cadena (ya era Me-1). Ahora hay una regla nueva de `permitAll`.
+- **Por qué:** que solo `POST /auth/login` sea público, y que `GET /auth/login` u otras rutas de `/auth/**` respondan 401, solo está respaldado por la prueba manual de ADR-018. Una regresión (por ejemplo, `"/auth/**"` sin método) no la detectaría ninguna prueba.
+- **Corrección sugerida:** `WebTestClient.bindToController(new AutenticacionController(...)).webFilter(new WebFilterChainProxy(new SeguridadConfig().cadenaSeguridad(ServerHttpSecurity.http(), conversor)))`, con casos POST sin token → 200, GET sin token → 401 y POST `/auth/otra` → 401. Si no hay tiempo, mostrar el curl en la sustentación.
+
+### Me-L4 · Menor · Estructura de paquetes (§1) · `desarrollador` (opcional)
+- **Dónde:** `infrastructure/security/JwtEmisorAdapter.java:25` implementa `EmisorTokenPort` (un gateway de salida).
+- **Por qué:** la estructura obligatoria pone en `drivenadapters/<tecnología>/` el "adapter (implementa el gateway)" y reserva `security/` para la cadena de seguridad. ADR-018 documenta la ubicación, y el motivo real es reutilizar `JwtConfig.clave` y `CLAIM_ROL`, que son package-private. No contradice la regla de dependencia: es solo coherencia con la convención de ADR-017.
+- **Corrección sugerida:** moverlo a `drivenadapters/jwt/JwtEmisorAdapter` y hacer públicos `JwtConfig.clave`/`CLAIM_ROL` (o extraerlos a una clase `ClaveJwt` en `security`). O bien dejarlo y explicarlo en la sustentación.
+
+### Me-L5 · Menor · Documentación de riesgos (§11) · `desarrollador`
+- **Dónde:** `docs/RIESGOS.md`: grep de `login`, `fuerza bruta` y `ADR-018` → vacío. ADR-018 ("Qué acepto a cambio") reconoce que no hay límite de intentos.
+- **Por qué:** el riesgo aceptado debería estar en el registro de riesgos, que es donde lo buscará el evaluador.
+- **Corrección sugerida:** añadir R18: "Fuerza bruta contra `POST /auth/login` (sin bloqueo ni rate limit)". Mitigaciones: BCrypt de coste 10 (unos 100 ms por intento), 401 genérico, log WARN con el usuario. Futuro: IdP corporativo, o rate limit por IP con Redis.
+
+### Me-L6 · Menor · Documentación tras ADR-017 · `tester`
+- **Dónde:** `docs/EVIDENCIA-PRUEBAS.md:19-24` todavía lista `infrastructure.entrypoint.rest.*` e `infrastructure.persistence.*`, y el total de la línea 27 es 91.
+- **Por qué:** ADR-017 solo exime a `PLAN.md` y `REVISION.md` de las rutas anteriores. La sección nueva (línea 60) da 139, así que el documento se contradice.
+- **Corrección sugerida:** actualizar los nombres de paquete de la tabla, o marcarla como "estado a las 09:59, antes de ADR-017".
+
+## L4. Lo que no se pudo verificar
+
+- **Comportamiento HTTP real de la cadena** (POST público, GET → 401, token de `x.auditor` → 403, tiempos similares en los 401): no arranqué la app. La instancia del puerto 8080 es de Santiago y no la usé. Me baso en la prueba manual registrada en ADR-018 (puerto 8090) y en las pruebas unitarias.
+- **La igualdad de tiempos** solo la verifiqué por código: las dos ramas hacen un `matches` BCrypt del mismo coste. No hice una medición estadística.
+- **Escaneo de vulnerabilidades** de `spring-security-crypto` y Nimbus: no se ejecutó (sigue siendo R17).
+- **README y COMO-EXTENDER tras ADR-017:** solo comprobé con grep que no queden rutas viejas (sin coincidencias en README, COMO-EXTENDER, `docs/*.md` ni `.claude`, salvo EVIDENCIA-PRUEBAS, ver Me-L6). No los revisé línea por línea.
