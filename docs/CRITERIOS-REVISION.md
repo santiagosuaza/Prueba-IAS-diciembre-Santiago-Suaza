@@ -8,24 +8,28 @@
 | Criterio | Cómo se cumple aquí | Verificación |
 |---|---|---|
 | Hexagonal / clean | Paquetes `domain` → `application` → `infrastructure` (ver estructura abajo) | Revisar árbol de paquetes |
-| Separación controllers / use cases / domain / infrastructure | Controllers en `infrastructure/entrypoint/rest`, casos de uso en `application/usecase`, puertos y modelo en `domain` | Ídem |
-| Dominio sin Spring/R2DBC/Jackson/frameworks | `domain/model` y `domain/exception` solo importan `java.*`. `domain/port` puede importar además `reactor.core.publisher.{Mono,Flux}` (ADR-003) | `grep -rnE "import (org\.springframework\|jakarta\.\|com\.fasterxml\|lombok\|io\.r2dbc)" src/main/java --include=*.java \| grep /domain/` → vacío; `grep -rn "import reactor" src/main/java \| grep /domain/ \| grep -v /port/` → vacío |
+| Separación controllers / use cases / domain / infrastructure | Controllers en `infrastructure/entrypoints/web/<agregado>`, casos de uso en `application/usecase/<agregado>`, modelo y puertos (`gateways/`) en `domain/model/<agregado>` | Ídem |
+| Dominio sin Spring/R2DBC/Jackson/frameworks | `domain/model` y `domain/exception` solo importan `java.*`. `domain/model/*/gateways` puede importar además `reactor.core.publisher.{Mono,Flux}` (ADR-003) | `grep -rnE "import (org\.springframework\|jakarta\.\|com\.fasterxml\|lombok\|io\.r2dbc)" src/main/java --include=*.java \| grep /domain/` → vacío; `grep -rn "import reactor" src/main/java \| grep /domain/ \| grep -v /gateways/` → vacío |
 | Sin lógica de negocio en controllers ni repositories | Reglas en el modelo de dominio; el caso de uso solo orquesta | Revisión de código |
 
 ### Estructura de paquetes obligatoria
 ```
 com.ias.prueba
 ├── domain/
-│   ├── model/            # entidades y value objects RICOS (comportamiento + invariantes), sin setters públicos, solo java.*
-│   ├── exception/        # excepciones de negocio diferenciadas (NoEncontradoException, ReglaNegocioException, ConflictoException)
-│   └── port/             # interfaces de salida (repositorios, gateways) que devuelven Mono/Flux
+│   ├── model/
+│   │   └── <agregado>/       # entidades y value objects RICOS (comportamiento + invariantes), sin setters públicos, solo java.*
+│   │       └── gateways/     # puertos de salida de ese agregado (repositorios, catálogos) que devuelven Mono/Flux
+│   └── exception/            # excepciones de negocio diferenciadas (NoEncontradoException, ReglaNegocioException, ConflictoException)
 ├── application/
-│   └── usecase/          # un caso de uso por clase, devuelve Mono/Flux, @Transactional aquí
+│   └── usecase/<agregado>/   # un caso de uso por clase, devuelve Mono/Flux, @Transactional aquí
 └── infrastructure/
-    ├── entrypoint/rest/  # controllers WebFlux + dto/in + dto/out + mapper/ + GlobalExceptionHandler
-    ├── persistence/      # @Table, ReactiveCrudRepository, mapper/, adapter (implementa port)
-    ├── security/         # solo si hay autenticación (SecurityWebFilterChain)
-    └── config/           # beans de configuración
+    ├── entrypoints/web/
+    │   ├── <agregado>/       # controllers WebFlux + dto/in + dto/out + mapper/
+    │   └── error/            # GlobalExceptionHandler y formato de errores
+    ├── drivenadapters/
+    │   └── r2dbc/<agregado>/ # @Table, ReactiveCrudRepository, mapper/, adapter (implementa el gateway); otra tecnología = otra carpeta (redis/, configuracion/)
+    ├── security/             # solo si hay autenticación (SecurityWebFilterChain)
+    └── config/               # beans de configuración y @ConfigurationProperties
 ```
 Si el reto tiene varios módulos de negocio, se repite la estructura dentro de `com.ias.prueba.<modulo>`.
 
@@ -60,7 +64,7 @@ Si el reto tiene varios módulos de negocio, se repite la estructura dentro de `
 | Repositories solo acceden a datos | `ReactiveCrudRepository` (Spring Data R2DBC) + adaptador que mapea dominio ↔ entidad; nada más |
 | Sin lógica de negocio ni validaciones | Las validaciones van en DTO (forma) y dominio (reglas); la BD solo con constraints `NOT NULL/UNIQUE/CHECK` como última defensa |
 | `@Transactional` correcto | En el caso de uso (`application`), sobre métodos que devuelven `Mono`/`Flux` (usa el `R2dbcTransactionManager`); `readOnly = true` en consultas; nunca en controllers ni entidades |
-| Entidades de persistencia no salen de infraestructura | El adaptador devuelve modelos de dominio; las clases `@Table` solo se usan en `persistence` |
+| Entidades de persistencia no salen de infraestructura | El adaptador devuelve modelos de dominio; las clases `@Table` solo se usan en `drivenadapters` |
 | Esquema por Flyway | Migraciones `V<n>__*.sql` aplicadas por Flyway vía JDBC al arrancar; no hay `ddl-auto` en R2DBC |
 
 ## 6. DTOs y mapeos

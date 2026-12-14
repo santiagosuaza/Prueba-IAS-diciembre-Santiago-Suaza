@@ -28,7 +28,7 @@ description: Usar al modelar tablas, escribir migraciones Flyway, entidades y re
 - Nunca editar una migración ya aplicada; crear una nueva. Para reiniciar en desarrollo: `docker compose down -v && docker compose up -d`.
 
 ## Spring Data R2DBC
-- **Criterios obligatorios (§5):** repositories solo acceden a datos; `@Transactional` en el caso de uso; las clases `@Table` nunca salen de `infrastructure/persistence` (el adaptador devuelve dominio vía `XxxPersistenceMapper`); el vacío se resuelve con `switchIfEmpty(Mono.error(...))` en el caso de uso.
+- **Criterios obligatorios (§5):** repositories solo acceden a datos; `@Transactional` en el caso de uso; las clases `@Table` nunca salen de `infrastructure/drivenadapters/r2dbc/<agregado>` (el adaptador devuelve dominio vía `XxxPersistenceMapper`); el vacío se resuelve con `switchIfEmpty(Mono.error(...))` en el caso de uso.
 ```java
 @Table("pedido")
 record PedidoEntity(@Id Long id, String cliente, BigDecimal total, String estado, @Version Long version) {}

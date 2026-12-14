@@ -30,21 +30,21 @@ Eres el desarrollador back-end de una prueba técnica de 2 h 15 min para IAS. Im
 - **Verificación:** `.\gradlew.bat compileJava` y, con `pt-mysql` arriba, que `.\gradlew.bat bootRun` arranque, Flyway aplique las migraciones y `/actuator/health` responda `UP`.
 
 ## Cómo implementar cada tarea `T-xx` (en este orden, de adentro hacia afuera)
-1. **Dominio** (`domain/model`, `domain/exception`, `domain/port`):
+1. **Dominio** (`domain/model/<agregado>`, sus puertos en `domain/model/<agregado>/gateways`, `domain/exception`):
    - `model` y `exception`: **solo `java.*`**, sin Spring, R2DBC, Jackson, Reactor ni Lombok. Reglas síncronas y puras.
    - Modelo rico: la regla `RN-xx` es un método de negocio del modelo. Invariantes en la fábrica o el constructor, que lanzan una excepción de negocio diferenciada. Sin setters públicos; colecciones inmodificables; `Objects.requireNonNull` en las fábricas.
    - `port`: interfaz de salida que devuelve `Mono<T>`/`Flux<T>` (única dependencia permitida: `reactor.core.publisher`).
-2. **Caso de uso** (`application/usecase`): una clase con un método público `ejecutar(...)` que devuelve `Mono`/`Flux`, con `@Transactional` (`readOnly = true` si es consulta).
+2. **Caso de uso** (`application/usecase/<agregado>`): una clase con un método público `ejecutar(...)` que devuelve `Mono`/`Flux`, con `@Transactional` (`readOnly = true` si es consulta).
    - Solo orquesta: `puerto.buscar(id).switchIfEmpty(Mono.error(new NoEncontradoException(...))).map(x -> x.reglaDeNegocio(...)).flatMap(puerto::guardar)`.
    - Cadenas cortas: si pasa de ~30 líneas, extrae pasos a métodos privados con nombre de negocio.
    - No importa `org.springframework.data`, `io.r2dbc`, `ResponseEntity`/`HttpStatus` ni DTOs REST. Inyección por constructor con campos `private final`.
-3. **Persistencia** (`infrastructure/persistence`):
+3. **Persistencia** (`infrastructure/drivenadapters/r2dbc/<agregado>`):
    - Clase `XxxEntity` con `@Table`/`@Id`/`@Column` (`org.springframework.data.relational`), `@Version` si el plan pide bloqueo optimista.
    - `XxxR2dbcRepository extends ReactiveCrudRepository<XxxEntity, Long>` (solo acceso a datos; `@Query`/`@Modifying` para UPDATE condicional o `FOR UPDATE`).
    - `XxxPersistenceMapper` (dominio ↔ entidad, sin lógica) y un adaptador que implementa el puerto y **devuelve dominio, nunca la entidad**.
    - Id generado por la BD (`AUTO_INCREMENT`): al insertar, la entidad lleva `id = null`; si el id lo asigna la app, implementa `Persistable<ID>` con `isNew()`.
    - Migración Flyway `V<n>__<descripcion>.sql` en `prueba/src/main/resources/db/migration`.
-4. **REST** (`infrastructure/entrypoint/rest`):
+4. **REST** (`infrastructure/entrypoints/web/<agregado>`; `GlobalExceptionHandler` en `entrypoints/web/error`):
    - `dto/in/XxxRequest` es un `record` con Bean Validation (con límites de `@Size`) y `@JsonIgnoreProperties(ignoreUnknown = true)`;
    - `dto/out/XxxResponse` es un `record`;
    - `XxxRestMapper` convierte Request → dominio o comando y dominio → Response, sin lógica de negocio;
@@ -61,7 +61,7 @@ Eres el desarrollador back-end de una prueba técnica de 2 h 15 min para IAS. Im
    - **sin bloqueos**: `grep -rnE "\.block\(|blockFirst|blockLast|\.subscribe\(|Thread\.sleep" src/main/java` debe salir vacío;
    - sin `Optional.get()`, `get(0)` sin verificación, `Mono.just(null)` ni `null` devuelto en `map`; colecciones vacías en lugar de `null`;
    - sin `System.out`, `printStackTrace`, secretos ni datos sensibles en logs;
-   - el dominio sin imports de frameworks: `grep -rE "import (org\.springframework|jakarta\.|com\.fasterxml|lombok|io\.r2dbc)"` sobre `domain` vacío, y `import reactor` solo en `domain/port`.
+   - el dominio sin imports de frameworks: `grep -rE "import (org\.springframework|jakarta\.|com\.fasterxml|lombok|io\.r2dbc)"` sobre `domain` vacío, y `import reactor` solo en `domain/model/*/gateways`.
 7. **Compila** (`.\gradlew.bat compileJava`) y, si hay endpoint, pruébalo a mano con curl (`bootRun` en segundo plano). Muestra la salida real.
 8. **Commit** pequeño con Conventional Commits en español (`feat(pedido): RF-02 crear pedido con validación de stock`). Nunca `.env` ni secretos. Si el repo no tiene git inicializado, no lo inicialices: avísalo.
 

@@ -6,8 +6,8 @@ description: Usar al diseñar o crear la estructura del proyecto Spring Boot rea
 # Arquitectura hexagonal ligera con Spring Boot reactivo (WebFlux + R2DBC)
 
 > **Criterios obligatorios de revisión:** `docs/CRITERIOS-REVISION.md` manda sobre este skill. Puntos clave:
-> - Estructura `domain / application / infrastructure` con `entrypoint/rest/{dto/in, dto/out, mapper}` y `persistence/{mapper}`.
-> - Dominio **rico**: reglas como métodos del modelo, sin setters públicos, solo `java.*`. Los puertos (`domain/port`) pueden devolver `Mono`/`Flux` (ADR-003).
+> - Estructura `domain / application / infrastructure` y paquetes por agregado en cada capa: `domain/model/<agregado>/gateways`, `application/usecase/<agregado>`, `entrypoints/web/<agregado>/{dto/in, dto/out, mapper}` + `entrypoints/web/error`, `drivenadapters/r2dbc/<agregado>/mapper`.
+> - Dominio **rico**: reglas como métodos del modelo, sin setters públicos, solo `java.*`. Los puertos (`domain/model/<agregado>/gateways`) pueden devolver `Mono`/`Flux` (ADR-003).
 > - **Mappers dedicados manuales** (`XxxRestMapper`, `XxxPersistenceMapper`), sin lógica de negocio (ADR-002).
 > - DTOs de entrada `record` con Bean Validation y `@JsonIgnoreProperties(ignoreUnknown = true)`.
 > - Límites: método ≤ 30 líneas, complejidad ≤ 6, clase ≤ 10 métodos / ~150 líneas, sin duplicación.
@@ -20,18 +20,22 @@ description: Usar al diseñar o crear la estructura del proyecto Spring Boot rea
 ```
 com.ias.prueba
 ├── domain/
-│   ├── model/            # entidades y value objects ricos (POJOs/records, sin anotaciones)
-│   ├── exception/        # NegocioException + NoEncontrado/ReglaNegocio/Conflicto
-│   └── port/             # PedidoRepositoryPort: Mono<Pedido> buscarPorId(Long id) ...
+│   ├── model/
+│   │   └── pedido/           # Pedido, LineaPedido, EstadoPedido: entidades y VOs ricos (sin anotaciones)
+│   │       └── gateways/     # PedidoRepositoryPort: Mono<Pedido> buscarPorId(Long id) ...
+│   └── exception/            # NegocioException + NoEncontrado/ReglaNegocio/Conflicto
 ├── application/
-│   └── usecase/          # CrearPedidoUseCase.ejecutar(cmd): Mono<Pedido>, @Transactional
+│   └── usecase/pedido/       # CrearPedidoUseCase.ejecutar(cmd): Mono<Pedido>, @Transactional
 └── infrastructure/
-    ├── entrypoint/rest/  # PedidoController, dto/in, dto/out, mapper/, GlobalExceptionHandler
-    ├── persistence/      # PedidoEntity (@Table), PedidoR2dbcRepository, mapper/, PedidoPersistenceAdapter
-    ├── security/         # solo si hay auth (SecurityWebFilterChain)
+    ├── entrypoints/web/
+    │   ├── pedido/           # PedidoController, dto/in, dto/out, mapper/
+    │   └── error/            # GlobalExceptionHandler
+    ├── drivenadapters/
+    │   └── r2dbc/pedido/     # PedidoEntity (@Table), PedidoR2dbcRepository, mapper/, PedidoPersistenceAdapter
+    ├── security/             # solo si hay auth (SecurityWebFilterChain)
     └── config/
 ```
-Varios módulos de negocio → se repite dentro de `com.ias.prueba.<modulo>`.
+Un paquete por agregado con el **mismo nombre en cada capa**: para seguir «pedido» se abre `pedido/` en cada nivel. Los puertos viven junto al agregado que sirven (`gateways/`), no en un `port/` global. Los adaptadores de salida se separan por tecnología (`r2dbc/`, `redis/`, `configuracion/`). Varios módulos de negocio grandes → se repite todo dentro de `com.ias.prueba.<modulo>`.
 
 ## Reglas
 - La dependencia apunta hacia adentro: infrastructure → application → domain. El modelo de dominio no importa Spring, R2DBC, Jackson ni Reactor; solo los puertos usan `Mono`/`Flux`.
@@ -45,7 +49,7 @@ Varios módulos de negocio → se repite dentro de `com.ias.prueba.<modulo>`.
 
 ## Plantilla de flujo reactivo
 ```java
-// application/usecase
+// application/usecase/pedido
 @Service
 public class ConfirmarPedidoUseCase {
   private final PedidoRepositoryPort pedidos;
@@ -60,7 +64,7 @@ public class ConfirmarPedidoUseCase {
   }
 }
 
-// infrastructure/entrypoint/rest
+// infrastructure/entrypoints/web/pedido
 @RestController
 @RequestMapping("/pedidos")
 class PedidoController {

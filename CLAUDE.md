@@ -20,7 +20,7 @@
 
 ## Arquitectura por defecto
 Hexagonal (puertos y adaptadores) ligera, por módulo de negocio. Ver skill `arquitectura-hexagonal-spring`.
-- `domain` sin dependencias de Spring/R2DBC/Jackson. Reglas de negocio e invariantes viven aquí. **Excepción única (ADR-003):** los puertos `domain/port` pueden devolver `reactor.core.publisher.Mono/Flux`; el modelo y las excepciones solo usan `java.*`.
+- `domain` sin dependencias de Spring/R2DBC/Jackson. Reglas de negocio e invariantes viven aquí. **Excepción única (ADR-003):** los puertos `domain/model/<agregado>/gateways` pueden devolver `reactor.core.publisher.Mono/Flux`; el modelo y las excepciones solo usan `java.*`.
 - `application` = casos de uso (un servicio por caso de uso), orquesta con operadores Reactor y define transacciones (`@Transactional` sobre métodos que devuelven `Mono`/`Flux`).
 - `infrastructure` = adaptadores: REST WebFlux (controllers + DTOs), persistencia R2DBC (`@Table` + `ReactiveCrudRepository`), Redis reactivo, mensajería.
 **Criterios obligatorios de revisión en `docs/CRITERIOS-REVISION.md`**: hexagonal/clean siempre (no se simplifica a capas), dominio rico, DTOs in/out + mappers dedicados, null-safety, sin bloqueos, límites de tamaño/complejidad, pruebas BDD por capa. Verificar con el agente `revisor` (`/revisar`).
