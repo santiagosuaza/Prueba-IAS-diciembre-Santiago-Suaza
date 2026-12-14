@@ -44,6 +44,6 @@ BUILD SUCCESSFUL in 17s
 
 ## Verificación manual (R5)
 
-Ya se recorrió con curl con la app y `pt-mysql` arriba (ver `docs/evidencia/`): 201 del Anexo C (cuota total 724042), 422 `CAPACIDAD_INSUFICIENTE` sin escrituras, 400 con `errores`, 401 sin token y 403 con un rol distinto de ANALISTA. Ninguna respuesta de error traía stacktrace ni mensaje técnico.
+Ya se recorrió con curl con la app y `pt-mysql` arriba (lo hizo el desarrollador; este agente no lo repitió): 201 del Anexo C (cuota total 724042), 422 `CAPACIDAD_INSUFICIENTE` sin escrituras, 400 con `errores`, 401 sin token y 403 con un rol distinto de ANALISTA. Ninguna respuesta de error traía stacktrace ni mensaje técnico.
 
 Huecos que las pruebas unitarias no cubren (R5): la cadena real de `SecurityWebFilterChain` (401/403), el SQL de Flyway y las consultas R2DBC derivadas contra MySQL, la atomicidad de `ConsecutivoAdapter` y el rollback de `@Transactional`. Los tres primeros se verificaron con curl; la concurrencia de consecutivos queda como riesgo documentado.
