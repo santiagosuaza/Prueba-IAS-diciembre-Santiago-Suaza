@@ -17,6 +17,8 @@ Anexo C y RNF de identidad: "Token firmado emitido localmente con analista, agen
 ## Decisión
 Opción 2: `NimbusReactiveJwtDecoder.withSecretKey`; validador que exige firma, expiración y la claim `agencia`; `rol` → `ROLE_ANALISTA`. Sin token o token inválido → 401; otro rol → 403. El secreto debe tener al menos 32 bytes o la app no arranca, y nunca se versiona (`.env` en `.gitignore`).
 
+Actualización: [ADR-018](ADR-018-endpoint-de-login.md) agrega `POST /auth/login` (usuarios de demo en configuración) a pedido de Santiago; emite el mismo token y `generarToken` queda como alternativa.
+
 ## Qué acepto a cambio
 Riesgos R2 y R14 de `MATRIZ-RIESGOS.md`. En producción: IdP corporativo con RS256/JWKS.
 

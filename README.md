@@ -40,7 +40,31 @@ Al arrancar, Flyway crea las tablas y carga la semilla del Anexo B. El contrato 
 
 ## Obtener un token
 
-No hay endpoint de login: el enunciado excluye endpoints adicionales y pide un token «emitido localmente» ([ADR-006](docs/adr/ADR-006-jwt-hs256-local-sin-endpoint-de-login.md)). El token lo emite una tarea Gradle, que firma con el mismo `JWT_SECRET` que usa la API:
+La forma principal es `POST /auth/login` (público, [ADR-018](docs/adr/ADR-018-endpoint-de-login.md)). Responde `{access_token, token_type: "Bearer", expires_in: 28800}`; el token es un JWT HS256 con `sub`, `agencia` y `rol`, válido 8 horas y firmado con `JWT_SECRET`.
+
+```powershell
+# Opción 1: Invoke-RestMethod guarda el token directamente en $env:TOKEN
+$env:TOKEN = (Invoke-RestMethod -Method Post http://localhost:8080/auth/login `
+  -ContentType "application/json" -Body '{"usuario":"a.mejia","clave":"demo1234"}').access_token
+
+# Opción 2: curl.exe con el body en un archivo (evita el escape de comillas de PowerShell)
+'{"usuario":"a.mejia","clave":"demo1234"}' | Out-File -Encoding ascii login.json
+curl.exe -s -X POST http://localhost:8080/auth/login -H "Content-Type: application/json" -d "@login.json"
+```
+
+Usuarios de demostración (en `application.yml`, la clave solo como hash BCrypt; en producción se usaría el IdP corporativo):
+
+| Usuario | Agencia | Rol | Clave |
+|---|---|---|---|
+| `l.rendon` | AG-12 | ANALISTA | `demo1234` |
+| `a.mejia` | AG-12 | ANALISTA | `demo1234` |
+| `p.vargas` | AG-07 | ANALISTA | `demo1234` |
+| `m.quintero` | AG-03 | ANALISTA | `demo1234` |
+| `x.auditor` | AG-12 | AUDITOR (recibe 403 en `/solicitudes`) | `demo1234` |
+
+Usuario inexistente o clave incorrecta → 401 con el mismo cuerpo («Usuario o clave incorrectos»); campos vacíos → 400.
+
+Alternativa sin la API arriba ([ADR-006](docs/adr/ADR-006-jwt-hs256-local-sin-endpoint-de-login.md)): la tarea Gradle `generarToken` firma con el mismo `JWT_SECRET`:
 
 ```powershell
 cd prueba
@@ -59,7 +83,8 @@ curl.exe -s -X POST http://localhost:8080/solicitudes `
 curl.exe -s http://localhost:8080/solicitudes/SOL-26-003989 -H "Authorization: Bearer $env:TOKEN"
 
 # La misma consulta con un analista de otra agencia → 404, igual que si el id no existiera
-$env:TOKEN_AG07 = .\gradlew.bat -q generarToken --args="p.vargas AG-07 ANALISTA"
+$env:TOKEN_AG07 = (Invoke-RestMethod -Method Post http://localhost:8080/auth/login `
+  -ContentType "application/json" -Body '{"usuario":"p.vargas","clave":"demo1234"}').access_token
 curl.exe -s -i http://localhost:8080/solicitudes/SOL-26-003989 -H "Authorization: Bearer $env:TOKEN_AG07"
 ```
 
@@ -67,7 +92,7 @@ curl.exe -s -i http://localhost:8080/solicitudes/SOL-26-003989 -H "Authorization
 |---|---|
 | 201 | Radicada (con `advertencias: ["COMPROMISO_ALTO"]` si el compromiso supera el 40 %) |
 | 400 | Datos inválidos: `errores: [{campo, motivo}]` |
-| 401 / 403 | Sin token o token inválido / rol distinto de `ANALISTA` |
+| 401 / 403 | Sin token o token inválido / rol distinto de `ANALISTA`. En `/auth/login`, 401 si el usuario o la clave no coinciden |
 | 404 | La solicitud no existe, es de otra agencia o el id está mal formado (respuesta idéntica en los tres casos) |
 | 422 | `{codigo, detalle}`: `CAPACIDAD_INSUFICIENTE`, `SEGMENTO_NO_FINANCIABLE` o `PAGADORA_SIN_CONVENIO`. No se guarda nada |
 

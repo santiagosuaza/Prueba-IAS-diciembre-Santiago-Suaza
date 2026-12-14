@@ -21,6 +21,7 @@ El registro oficial está en [`docs/adr/`](adr/): un archivo por decisión con l
 | [015](adr/ADR-015-seguros-como-strategy.md) | Seguros como Strategy (`ReglaSeguro`) | arquitectura |
 | [016](adr/ADR-016-contrato-snake-case-y-rangos-en-el-dominio.md) | Contrato snake_case por DTO; rangos en el dominio | arquitectura |
 | [017](adr/ADR-017-paquetes-por-agregado.md) | Paquetes por agregado en cada capa; puertos en `gateways/` | arquitectura |
+| [018](adr/ADR-018-endpoint-de-login.md) | `POST /auth/login` con usuarios de demo en configuración (BCrypt); desviación consciente del alcance | seguridad · alcance |
 
 ## Problemas encontrados durante el desarrollo
 
