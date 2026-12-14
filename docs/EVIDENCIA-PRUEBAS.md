@@ -54,3 +54,37 @@ Ya se recorrió con curl con la app y `pt-mysql` arriba (lo hizo el desarrollado
 Huecos que las pruebas unitarias no cubren (R5): la cadena real de `SecurityWebFilterChain` (401/403), el SQL de Flyway y las consultas R2DBC derivadas contra MySQL, la atomicidad de `ConsecutivoAdapter` y el rollback de `@Transactional`. Los tres primeros se verificaron con curl; la concurrencia de consecutivos queda como riesgo documentado.
 
 T-06 (09:59): la verificación manual por curl de los 4 escenarios Gherkin (incluido el 404 idéntico de AG-07 sobre una de AG-12, contra MySQL real y con la cadena de seguridad real) la hizo el desarrollador al cerrar CRED-201 (BITACORA 09:52). El tester no la repitió: emitir el token requiere `JWT_SECRET` de `.env`, que este agente no lee, y no quedaba tiempo. La consulta R2DBC `buscarPorIdYAgencia` contra MySQL solo está cubierta por ese curl.
+
+## Login `POST /auth/login` (ADR-018)
+
+Resultado real de `cd prueba; .\gradlew.bat test` (2026-12-14): `BUILD SUCCESSFUL`, **139 pruebas, 0 fallidas, 0 errores, 0 omitidas** (91 previas + 48 del login; conteo de `build/test-results`).
+
+| Clase de prueba (capa) | Pruebas |
+|---|---|
+| `domain.model.analista.AnalistaAcreditadoTest` (dominio) | 6 |
+| `domain.model.analista.TokenAccesoTest` (dominio) | 8 |
+| `domain.exception.CredencialesInvalidasExceptionTest` (dominio) | 3 |
+| `application.usecase.autenticacion.IniciarSesionUseCaseTest` (caso de uso) | 3 |
+| `infrastructure.drivenadapters.configuracion.CredencialesConfiguracionAdapterTest` (adaptador) | 7 |
+| `infrastructure.security.JwtEmisorAdapterTest` (adaptador) | 5 |
+| `infrastructure.entrypoints.web.autenticacion.AutenticacionControllerTest` (controller) | 10 |
+| `infrastructure.entrypoints.web.autenticacion.dto.in.LoginRequestTest` (DTO) | 2 |
+| `infrastructure.entrypoints.web.autenticacion.mapper.AutenticacionRestMapperTest` (mapper) | 2 |
+| `infrastructure.entrypoints.web.error.AutenticacionExceptionHandlerTest` (handler) | 2 |
+| **Total login** | **48** |
+
+| Criterio | Prueba | Resultado |
+|---|---|---|
+| Invariantes de `AnalistaAcreditado` | analista o rol nulo → NPE con el nombre del campo; rol `""`, `" "`, `"\t"` → «El rol del analista no puede estar vacío» | OK |
+| Invariantes de `TokenAcceso` | vigencia 1 y 28800 válidas; 0, -1 y `Long.MIN_VALUE` → «La vigencia del token debe ser positiva»; valor vacío o nulo rechazado | OK |
+| Mensaje genérico del 401 | `CredencialesInvalidasException` da «Usuario o clave incorrectos» para usuario existente o no y conserva el usuario para el log | OK |
+| Caso de uso | credenciales válidas → token y `emitir(acreditado)`; vacío → `CredencialesInvalidasException` y `never()` sobre `emitir`; error técnico del puerto se propaga sin emitir | OK |
+| Usuarios de configuración | clave correcta → acreditado con agencia y rol configurados (también `AUDITOR`); clave mala → vacío; usuario inexistente → vacío y `matches(clave, hashFicticio)` sí se llama (tiempo constante); `matches` corre en `boundedElastic`; usuarios duplicados fallan al arrancar sin exponer el hash; el hash BCrypt de `application.yml` valida `demo1234` con el codificador real | OK |
+| JWT emitido | con `Clock.fixed` y el decoder real de `JwtConfig`: `alg=HS256`, `sub`, `agencia`, `rol`, `iat` = reloj, `exp - iat = 8 h`, `expiraEnSegundos = 28800`; vigencia de 1 h → 3600; el token convierte a `ROLE_ANALISTA`; firmado con otro secreto → `BadJwtException`; secreto de 31 bytes → `IllegalStateException` | OK |
+| Controller 200 | `access_token`, `token_type = Bearer`, `expires_in = 28800`; campo desconocido ignorado; usuario de 50 y clave de 72 caracteres aceptados (límite) | OK |
+| Controller 400 | `{}` → `errores` de `usuario` y `clave` (2); usuario de 51, clave de 73 o usuario vacío → 400 con el campo; JSON mal formado → `campo: cuerpo`; nunca se llama al caso de uso | OK |
+| Controller 401 y 500 | credenciales inválidas → 401 `application/problem+json`, título «No autenticado», detalle «Usuario o clave incorrectos», sin el usuario en el cuerpo, aunque `GlobalExceptionHandler` se registre primero (gana `@Order`); error inesperado → 500 «Error interno» sin traza | OK |
+| DTO y mapper | `LoginRequest.toString()` = `LoginRequest[usuario=l.rendon, clave=****]`; `JsonMapper` plano ignora campos desconocidos; `aResponse` campo a campo y JSON en snake_case | OK |
+| Handler | 401 «No autenticado»; el log WARN lleva el usuario y reemplaza `\r\n` por `_` (sin inyección de líneas) | OK |
+
+Verificación manual: la hizo el desarrollador en el puerto 8090 (ADR-018): 200 con token usable en `GET /solicitudes`, 403 con `x.auditor`, 401 idéntico para clave mala y usuario inexistente, 400 con `errores`. No se repitió: las pruebas unitarias no encontraron nada que solo se vea en ejecución. Hueco (R5): que `POST /auth/login` sea público en la `SecurityWebFilterChain` real y que el binding de `seguridad.usuarios` desde el YAML funcione solo se comprobó con ese curl.

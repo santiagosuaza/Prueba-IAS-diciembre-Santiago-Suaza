@@ -20,7 +20,7 @@ Opción 1. Se verificó en el equipo que no hay herramienta de carga instalada (
 
 | Qué | Cómo | Resultado |
 |---|---|---|
-| Pruebas automáticas | `cd prueba; .\gradlew.bat test` | **91 pruebas, 0 fallidas, 0 errores** (dominio, casos de uso, controllers, handler, adaptadores, seguridad); los 4 escenarios Gherkin incluidos |
+| Pruebas automáticas | `cd prueba; .\gradlew.bat test` | **139 pruebas, 0 fallidas, 0 errores** (dominio, casos de uso, controllers, handler, adaptadores, seguridad); los 4 escenarios Gherkin incluidos. Eran 91 al entregar; las 48 restantes cubren `POST /auth/login` (ADR-018) |
 | Rendimiento del POST (el más exigido) | `node carga/radicar-8rps.mjs`: llegada constante de 8/s durante 60 s; cada POST da de alta un asociado nuevo (el caso más costoso) | 480 peticiones, 100 % 201, **p50 26,8 ms · p95 50,1 ms** · p99 663,9 ms · máx 1.188,8 ms → **cumple** (< 300 ms) |
 | Rendimiento del GET | Mismo script, `MODO=get`, 30 s | 240 peticiones, 100 % 200, **p95 20,0 ms** → **cumple** (< 150 ms) |
 | 401 / 403 / 404 idéntico / 422 sin escrituras | curl con la app y MySQL arriba | Correctos (`docs/EVIDENCIA-PRUEBAS.md`) |
