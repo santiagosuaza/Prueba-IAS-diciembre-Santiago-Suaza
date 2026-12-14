@@ -173,6 +173,7 @@ clean build: BUILD SUCCESSFUL in 38s · tests 139 · fallos 0 · errores 0 · om
 - **Dónde:** `prueba/src/main/resources/application.yml:31`, `secreto: ${JWT_SECRET:un-secreto-local-de-al-menos-32-bytes-0123}`. El comentario de la línea 28 dice "Sin valor por defecto", lo que contradice la línea 31.
 - **Por qué:** es una decisión documentada (ADR-006, línea 25), pero contradice un criterio obligatorio, y el login la agrava. Si la app arranca sin `JWT_SECRET`, firma y acepta tokens con un secreto público en el repositorio: cualquiera puede fabricar un token de cualquier agencia (R14) sin pasar por `/auth/login`. Un evaluador lo ve con el grep de secretos del criterio §11. Además, la revisión anterior afirmaba "`JWT_SECRET` sin valor por defecto" y ya no es cierto (el valor por defecto llegó en `5159959`).
 - **Corrección sugerida:** quitar el valor por defecto (`secreto: ${JWT_SECRET}`). El README ya define `$env:JWT_SECRET` (línea 31) y `JwtConfig.clave` falla al arrancar si falta o es corto. Si se quiere mantener la comodidad del IDE, pasarlo a un perfil `local` (`application-local.yml`) y corregir el comentario de la línea 28. Actualizar ADR-006.
+- **Estado: Aceptado por decisión de Santiago (ADR-006).** Se mantiene el valor por defecto para poder arrancar desde IntelliJ sin configurar nada durante la prueba. Riesgo asumido: con el login, si la app arranca sin `JWT_SECRET`, cualquiera con el repositorio puede fabricar tokens válidos de cualquier agencia; queda en R14 de `docs/RIESGOS.md` y `MATRIZ-RIESGOS.md`. Sí se corrigió el comentario de `application.yml` (ahora dice que el valor por defecto es conocido, solo de desarrollo, y que todo despliegue real debe definir `JWT_SECRET`).
 
 ### Me-L1 · Menor · Configuración validada al arrancar / errores (§7, §8) · `desarrollador` (+ `tester` para la prueba). Hallazgo conocido del tester
 - **Dónde:** `JwtEmisorAdapter.java:33`: `Duration.ofHours(propiedades.jwt().vigenciaHoras())` sin validar. `SeguridadProperties.java:17`: `int vigenciaHoras` (si falta la propiedad, vale 0). `TokenAcceso.java:13`: `expiraEnSegundos <= 0` lanza `IllegalArgumentException`.
@@ -210,3 +211,9 @@ clean build: BUILD SUCCESSFUL in 38s · tests 139 · fallos 0 · errores 0 · om
 - **La igualdad de tiempos** solo la verifiqué por código: las dos ramas hacen un `matches` BCrypt del mismo coste. No hice una medición estadística.
 - **Escaneo de vulnerabilidades** de `spring-security-crypto` y Nimbus: no se ejecutó (sigue siendo R17).
 - **README y COMO-EXTENDER tras ADR-017:** solo comprobé con grep que no queden rutas viejas (sin coincidencias en README, COMO-EXTENDER, `docs/*.md` ni `.claude`, salvo EVIDENCIA-PRUEBAS, ver Me-L6). No los revisé línea por línea.
+
+## L5. Estado tras las correcciones
+
+Corregidos: Me-L1, Me-L2, Me-L5, Me-L6. Aceptados: Ma-L1 (decisión de Santiago), Me-L3 (cadena de seguridad cubierta por prueba manual, como Me-1 de la revisión anterior), Me-L4 (ADR-018 documenta por qué el emisor vive en security/).
+
+Verificación: `.\gradlew.bat clean build` en verde con 143 pruebas, 0 fallos, 0 errores y 0 omitidas (139 + 2 de Me-L1 + 2 de Me-L2).

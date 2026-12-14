@@ -1,30 +1,43 @@
-# Evidencia de pruebas (T-01 a T-06)
+# Evidencia de pruebas (T-01 a T-06 y login)
 
-Fecha: 2026-12-14, 09:59 (T-06 añadida; T-01 a T-05 a las 09:55). Comando: `./gradlew test` desde `prueba/` (JUnit 5 + Mockito + StepVerifier + `WebTestClient.bindToController`, sin contexto de Spring).
+Fecha: 2026-12-14, 09:59 (T-06 añadida; T-01 a T-05 a las 09:55). Actualizada por la tarde con la estructura por agregado de ADR-017, el login (ADR-018) y las correcciones Me-L1/Me-L2 de la revisión. Comando: `.\gradlew.bat clean build` desde `prueba/` (JUnit 5 + Mockito + StepVerifier + `WebTestClient.bindToController`, sin contexto de Spring).
 
 ## Resultado real
 
 ```
 > Task :test
-BUILD SUCCESSFUL in 14s   (91 pruebas, 0 fallidas, 0 omitidas; conteo de build/test-results)
+BUILD SUCCESSFUL in 30s   (143 pruebas, 0 fallidas, 0 errores, 0 omitidas; conteo de build/test-results)
 ```
 
 | Clase de prueba | Capa | Pruebas | Fallidas |
 |---|---|---|---|
-| `domain.model.SimuladorLibranzaTest` | Dominio | 12 | 0 |
-| `domain.model.CompromisoTest` | Dominio | 10 | 0 |
-| `domain.model.ParametrosLibranzaTest` | Dominio | 14 | 0 |
-| `application.usecase.RadicarSolicitudUseCaseTest` | Caso de uso | 7 | 0 |
-| `application.usecase.ConsultarSolicitudUseCaseTest` | Caso de uso | 7 | 0 |
-| `infrastructure.entrypoint.rest.SolicitudControllerTest` | Controller | 14 | 0 |
-| `infrastructure.entrypoint.rest.mapper.ConsultaSolicitudRestMapperTest` | Mapper REST | 2 | 0 |
-| `infrastructure.entrypoint.rest.GlobalExceptionHandlerTest` | Errores | 8 | 0 |
-| `infrastructure.entrypoint.rest.dto.in.RadicarSolicitudRequestTest` | DTO | 1 | 0 |
-| `infrastructure.persistence.AsociadoPersistenceAdapterTest` | Persistencia | 4 | 0 |
-| `infrastructure.persistence.SolicitudPersistenceAdapterTest` | Persistencia | 3 | 0 |
+| `domain.model.libranza.SimuladorLibranzaTest` | Dominio | 12 | 0 |
+| `domain.model.libranza.CompromisoTest` | Dominio | 10 | 0 |
+| `domain.model.libranza.ParametrosLibranzaTest` | Dominio | 14 | 0 |
+| `domain.model.analista.AnalistaAcreditadoTest` | Dominio | 6 | 0 |
+| `domain.model.analista.TokenAccesoTest` | Dominio | 8 | 0 |
+| `domain.exception.CredencialesInvalidasExceptionTest` | Dominio | 3 | 0 |
+| `application.usecase.solicitud.RadicarSolicitudUseCaseTest` | Caso de uso | 7 | 0 |
+| `application.usecase.solicitud.ConsultarSolicitudUseCaseTest` | Caso de uso | 7 | 0 |
+| `application.usecase.autenticacion.IniciarSesionUseCaseTest` | Caso de uso | 3 | 0 |
+| `infrastructure.entrypoints.web.solicitud.SolicitudControllerTest` | Controller | 14 | 0 |
+| `infrastructure.entrypoints.web.solicitud.mapper.ConsultaSolicitudRestMapperTest` | Mapper REST | 2 | 0 |
+| `infrastructure.entrypoints.web.solicitud.dto.in.RadicarSolicitudRequestTest` | DTO | 1 | 0 |
+| `infrastructure.entrypoints.web.autenticacion.AutenticacionControllerTest` | Controller | 10 | 0 |
+| `infrastructure.entrypoints.web.autenticacion.mapper.AutenticacionRestMapperTest` | Mapper REST | 2 | 0 |
+| `infrastructure.entrypoints.web.autenticacion.dto.in.LoginRequestTest` | DTO | 2 | 0 |
+| `infrastructure.entrypoints.web.error.GlobalExceptionHandlerTest` | Errores | 8 | 0 |
+| `infrastructure.entrypoints.web.error.AutenticacionExceptionHandlerTest` | Errores | 2 | 0 |
+| `infrastructure.drivenadapters.r2dbc.asociado.AsociadoPersistenceAdapterTest` | Persistencia | 4 | 0 |
+| `infrastructure.drivenadapters.r2dbc.solicitud.SolicitudPersistenceAdapterTest` | Persistencia | 3 | 0 |
+| `infrastructure.drivenadapters.configuracion.CredencialesConfiguracionAdapterTest` | Adaptador | 7 | 0 |
 | `infrastructure.security.JwtConfigTest` | Seguridad | 7 | 0 |
 | `infrastructure.security.AnalistaAutenticadoTest` | Seguridad | 2 | 0 |
-| **Total** | | **91** | **0** |
+| `infrastructure.security.JwtEmisorAdapterTest` | Seguridad | 7 | 0 |
+| `infrastructure.config.SeguridadPropertiesTest` | Configuración | 2 | 0 |
+| **Total** | | **143** | **0** |
+
+Las 143 son las 91 de T-01 a T-06, las 48 del login (sección «Login») y 4 de las correcciones de la revisión del login: `JwtEmisorAdapterTest.dadoVigenciaNoPositiva_cuandoSeCreaElEmisor_entoncesIllegalState` (parametrizada con 0 y -1, Me-L1) y las 2 de `SeguridadPropertiesTest` (el `toString` no contiene el secreto, Me-L2).
 
 ## Criterios y escenarios cubiertos
 
