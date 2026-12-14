@@ -1,0 +1,113 @@
+# Radicación de crédito de libranza: Cooperativa Trébol Andino
+
+Ejercicio técnico DD-FS-20261211-libz. Este repositorio entrega:
+
+- **CRED-201:** API de radicación (`POST /solicitudes`) y de consulta (`GET /solicitudes/{id}`), aislada por agencia, con persistencia y pruebas.
+- **CRED-203:** [POSTMORTEM.md](POSTMORTEM.md), [MATRIZ-RIESGOS.md](MATRIZ-RIESGOS.md) y [COMO-EXTENDER.md](COMO-EXTENDER.md).
+- **CRED-202 (pantalla):** no se construyó; se recortó por prioridad. El motivo y el diseño propuesto están en [ADR-013](docs/adr/ADR-013-lo-que-se-decide-no-hacer.md).
+
+Las decisiones están en [docs/adr/](docs/adr/) (índice en [docs/DECISIONES.md](docs/DECISIONES.md)) y el registro de tiempos en [BITACORA.md](BITACORA.md).
+
+## Probar con un solo comando
+
+Solo necesita Java 21. No hacen falta Docker ni la base de datos: las pruebas son unitarias ([ADR-001](docs/adr/ADR-001-pruebas-unitarias-por-capa-sin-contexto-spring.md)).
+
+```powershell
+cd prueba; .\gradlew.bat test
+```
+
+En Linux o macOS: `cd prueba && ./gradlew test`. El reporte queda en `prueba/build/reports/tests/test/index.html`.
+
+## Instalar y ejecutar
+
+**Requisitos:** Java 21, Docker Desktop y Node 18 o superior (este último solo para la medición de carga). Los comandos son de PowerShell y se ejecutan desde la raíz del repositorio.
+
+```powershell
+# 1. Base de datos MySQL 8.4 (contenedor pt-mysql; usuario app/app, BD app)
+copy .env.example .env
+docker compose up -d
+
+# 2. Secreto del token: obligatorio, de al menos 32 bytes. Use uno propio; nunca lo suba al repositorio.
+$env:JWT_SECRET = "un-secreto-local-de-al-menos-32-bytes-0123"
+
+# 3. Arrancar la API en http://localhost:8080
+cd prueba; .\gradlew.bat bootRun
+```
+
+Al arrancar, Flyway crea las tablas y carga la semilla del Anexo B. El contrato se puede ver en Swagger: <http://localhost:8080/swagger-ui.html>.
+
+> En Git Bash, `gradlew.bat` falla porque la carpeta tiene un espacio (`Prueba IAS`). Use PowerShell.
+
+## Obtener un token
+
+No hay endpoint de login: el enunciado excluye endpoints adicionales y pide un token «emitido localmente» ([ADR-006](docs/adr/ADR-006-jwt-hs256-local-sin-endpoint-de-login.md)). El token lo emite una tarea Gradle, que firma con el mismo `JWT_SECRET` que usa la API:
+
+```powershell
+cd prueba
+$env:TOKEN = .\gradlew.bat -q generarToken --args="l.rendon AG-12 ANALISTA"   # sub, agencia, rol
+```
+
+## Ejemplos
+
+```powershell
+# Radicar el ejemplo del Anexo C → 201 con cuota_total 724042
+curl.exe -s -X POST http://localhost:8080/solicitudes `
+  -H "Authorization: Bearer $env:TOKEN" -H "Content-Type: application/json" `
+  -d '{\"asociado\":{\"tipo_documento\":\"CC\",\"documento\":\"1020456789\",\"nombres\":\"Natalia Ospina Cárdenas\",\"celular\":\"3157782210\",\"correo\":\"natalia.ospina@correo.co\",\"pagadora_id\":\"PAG-02\",\"fecha_ingreso\":\"2024-06-01\",\"tipo_contrato\":\"INDEFINIDO\",\"salario_neto\":4200000,\"descuentos_vigentes\":950000},\"monto\":20000000,\"plazo_meses\":36}'
+
+# Consultar una solicitud de la semilla (AG-12) → 200, con documento y celular enmascarados y el estado calculado
+curl.exe -s http://localhost:8080/solicitudes/SOL-26-003989 -H "Authorization: Bearer $env:TOKEN"
+
+# La misma consulta con un analista de otra agencia → 404, igual que si el id no existiera
+$env:TOKEN_AG07 = .\gradlew.bat -q generarToken --args="p.vargas AG-07 ANALISTA"
+curl.exe -s -i http://localhost:8080/solicitudes/SOL-26-003989 -H "Authorization: Bearer $env:TOKEN_AG07"
+```
+
+| Código | Cuándo |
+|---|---|
+| 201 | Radicada (con `advertencias: ["COMPROMISO_ALTO"]` si el compromiso supera el 40 %) |
+| 400 | Datos inválidos: `errores: [{campo, motivo}]` |
+| 401 / 403 | Sin token o token inválido / rol distinto de `ANALISTA` |
+| 404 | La solicitud no existe, es de otra agencia o el id está mal formado (respuesta idéntica en los tres casos) |
+| 422 | `{codigo, detalle}`: `CAPACIDAD_INSUFICIENTE`, `SEGMENTO_NO_FINANCIABLE` o `PAGADORA_SIN_CONVENIO`. No se guarda nada |
+
+## Medición de rendimiento
+
+Con la API arriba y `$env:TOKEN` definido, desde la raíz:
+
+```powershell
+node carga/radicar-8rps.mjs                                               # POST: 8/s durante 60 s, meta p95 < 300 ms
+$env:MODO="get"; $env:ID="SOL-26-003989"; node carga/radicar-8rps.mjs     # GET: meta p95 < 150 ms
+```
+
+Resultado registrado: POST con p95 de **50,1 ms** y 100 % de respuestas 201; GET con p95 de **20,0 ms**. Las salidas están en [docs/evidencia/](docs/evidencia/) y los límites de la medición en [ADR-014](docs/adr/ADR-014-verificacion-que-se-probo-y-que-no.md).
+
+## Arquitectura
+
+Arquitectura hexagonal (puertos y adaptadores) sobre Spring Boot 4 con WebFlux, R2DBC y MySQL 8.4 ([ADR-003](docs/adr/ADR-003-stack-java-webflux-r2dbc-mysql.md)). Código en `prueba/src/main/java/com/ias/prueba/`:
+
+| Capa | Qué contiene |
+|---|---|
+| `domain/model` | Las reglas del producto, sin Spring: `SimuladorLibranza` (orquesta el cálculo), `CuotaFrancesa`, `Compromiso`, `Segmento`, los seguros (`ReglaSeguro`), `Solicitud` (vencimiento, estado y visibilidad por agencia) y `Asociado` |
+| `domain/port` | Interfaces que el dominio necesita: repositorios, catálogo de pagadoras y consecutivos |
+| `application/usecase` | `RadicarSolicitudUseCase` y `ConsultarSolicitudUseCase`: orquestan y definen la transacción |
+| `infrastructure/entrypoint/rest` | Controller, DTOs de entrada y salida, mappers y `GlobalExceptionHandler` (respuestas `ProblemDetail`) |
+| `infrastructure/persistence` | Entidades y repositorios R2DBC, adaptadores y mappers |
+| `infrastructure/security` | Validación del JWT, conversión del rol y obtención del analista autenticado |
+| `infrastructure/config` | Parámetros del Anexo A y pagadoras, desde `application.yml` |
+
+Decisiones clave:
+
+- **Aislamiento por agencia:** la agencia sale del token y va dentro del `WHERE` de la consulta; el dominio la vuelve a verificar ([ADR-007](docs/adr/ADR-007-aislamiento-por-agencia-en-consulta-y-dominio.md)).
+- **Sin caché** en la consulta ([ADR-008](docs/adr/ADR-008-sin-cache-en-la-consulta.md)).
+- **Estado `VIGENTE`/`VENCIDA` calculado al leer**, con el reloj de Bogotá ([ADR-011](docs/adr/ADR-011-foto-de-la-oferta-y-estado-calculado-al-leer.md)).
+- **Dinero en `BigDecimal`**, redondeado con `HALF_UP` a peso entero ([ADR-009](docs/adr/ADR-009-bigdecimal-y-redondeo-half-up-por-componente.md)).
+
+## Supuestos
+
+Están en [ADR-012](docs/adr/ADR-012-supuestos-ante-ambiguedades.md). Los principales:
+
+- Si el asociado ya existe, se actualizan sus datos laborales **y su contacto**.
+- Una pagadora que no está en el catálogo responde `PAGADORA_SIN_CONVENIO`.
+- Con 12 meses exactos de antigüedad, el asociado ya no sube de segmento.
+- El correo no se enmascara.
