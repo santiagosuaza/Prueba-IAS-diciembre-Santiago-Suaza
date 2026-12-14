@@ -223,7 +223,7 @@ Convención para todas las tareas: el desarrollador implementa y hace el commit;
   - *Si sobra tiempo:* prueba de la cadena con `WebTestClient.bindToController(...).webFilter(new WebFilterChainProxy(cadena))` para 401 y 403.
 - **Commit:** `feat(seguridad): JWT HS256 local con claims sub, agencia y rol`.
 
-### T-06 · Caso de uso Consultar + GET /solicitudes/{id} (09:50 a 10:00, 10 min). **Cierre de CRED-201**
+### [x] T-06 · Caso de uso Consultar + GET /solicitudes/{id} (09:50 a 10:00, 10 min). **Cierre de CRED-201**
 - **Cubre:** RF-02, RN-10, RN-11, RN-13, RNF-02, RNF-04.
 - **Archivos:** `application/usecase/ConsultarSolicitudUseCase` (`@Transactional(readOnly = true)`); el GET en `SolicitudController`; `dto/out/{SolicitudResponse, AsociadoResponse}`; métodos de respuesta en `SolicitudRestMapper` (si pasa de 10 métodos, separar en `ConsultaSolicitudRestMapper`).
 - **Flujo:** `solicitudes.buscarPorIdYAgencia(id, analista.agencia()).filter(s -> s.esVisiblePara(analista)).switchIfEmpty(Mono.error(new NoEncontradoException(...)))` y luego `map` a una vista con `estadoAl(LocalDate.now(clock))`.
@@ -237,7 +237,7 @@ Convención para todas las tareas: el desarrollador implementa y hace el commit;
 - **Al terminar:** `.\gradlew.bat build` en verde, verificación manual por curl de los 4 escenarios Gherkin y **hora de cierre de CRED-201 en `BITACORA.md`**.
 - **Commit:** `feat(consulta): GET /solicitudes/{id} aislado por agencia y enmascarado`.
 
-### T-07 · CRED-203: POSTMORTEM, MATRIZ-RIESGOS y COMO-EXTENDER (10:00 a 10:15, 15 min)
+### [x] T-07 · CRED-203: POSTMORTEM, MATRIZ-RIESGOS y COMO-EXTENDER (10:00 a 10:15, 15 min)
 - **Cubre:** RF-07, RF-08, RF-09.
 - **`POSTMORTEM.md` (contenido ya analizado, para redactar):**
   - **Qué pasó / para quién / cuánto:** 07:12, despliegue de api-creditos 3.2.0 con caché en memoria (llave = solo `id`, sin tamaño máximo, TTL 24 h). Exposición de **07:12 a 11:02 (3 h 50 min)**; primer reporte a las 09:16; mitigado a las 11:02 apagando la bandera (1 h 46 min desde el primer reporte); sin reportes nuevos desde las 11:03. **19 solicitudes** vistas por analistas de otra agencia (AG-07 y al menos dos agencias más), con asociados afectados → notificación por Ley 1581. Efectos secundarios: degradación del POST (p95 690 ms, 5xx 4 %, GC p99 1.900 ms a las 10:50) y estados vencidos mostrados como `VIGENTE`.
@@ -260,7 +260,7 @@ Convención para todas las tareas: el desarrollador implementa y hace el commit;
   10. Correr `.\gradlew.bat test`.
 - **Commit:** `docs: postmortem, matriz de riesgos y guía de extensión (CRED-203)`.
 
-### T-08 · Medición de rendimiento del POST a 8 rps (10:15 a 10:22, 7 min)
+### [x] T-08 · Medición de rendimiento del POST a 8 rps (10:15 a 10:22, 7 min)
 - **Cubre:** RNF-01 y RNF-06 (y RNF-02 si sobra tiempo).
 - **Herramienta (decisión de Santiago):** no hay k6 ni Docker con acceso a `grafana/k6`, ni otra herramienta de carga instalada (verificado: k6, hey, ab, jmeter, oha y wrk no están). Se usa un **script Node.js sin dependencias** (Node ya está instalado; `fetch` nativo).
 - **Archivos:** `carga/radicar-8rps.mjs`: tasa de llegada constante (un `setInterval` de 125 ms lanza un POST sin esperar al anterior, 8/s durante 60 s = 480 solicitudes), documento distinto por iteración, monto dentro de la capacidad, token en `process.env.TOKEN`, URL en `process.env.URL` (por defecto `http://localhost:8080`). Al final ordena las latencias y muestra p50, p95, p99, máximo, tasa real y % de 201; sale con código 1 si p95 ≥ 300 ms. Se ejecuta con `node carga/radicar-8rps.mjs`.

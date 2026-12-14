@@ -1,0 +1,6 @@
+﻿GET http://localhost:8080 · 8/s durante 30 s (240 peticiones) · umbral p95 < 150 ms
+fecha            2026-12-14T14:55:44.091Z
+duración         32.2 s · tasa real 7.45/s
+respuestas       {"200":240} · 100.0 % con 200
+latencia         p50 12.3 ms · p95 20.0 ms · p99 51.9 ms · máx 202.0 ms
+RESULTADO        CUMPLE (p95 < 150 ms y 100 % 200)

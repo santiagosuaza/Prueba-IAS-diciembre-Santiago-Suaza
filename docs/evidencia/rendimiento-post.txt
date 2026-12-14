@@ -1,0 +1,6 @@
+﻿POST http://localhost:8080 · 8/s durante 60 s (480 peticiones) · umbral p95 < 300 ms
+fecha            2026-12-14T14:55:09.619Z
+duración         64.2 s · tasa real 7.48/s
+respuestas       {"201":480} · 100.0 % con 201
+latencia         p50 26.8 ms · p95 50.1 ms · p99 663.9 ms · máx 1188.8 ms
+RESULTADO        CUMPLE (p95 < 300 ms y 100 % 201)
