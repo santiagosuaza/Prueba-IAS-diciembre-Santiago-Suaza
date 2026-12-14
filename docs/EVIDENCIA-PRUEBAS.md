@@ -1,0 +1,49 @@
+# Evidencia de pruebas (T-01 a T-05)
+
+Fecha: 2026-12-14, 09:55. Comando: `./gradlew test` desde `prueba/` (JUnit 5 + Mockito + StepVerifier + `WebTestClient.bindToController`, sin contexto de Spring).
+
+## Resultado real
+
+```
+> Task :test
+BUILD SUCCESSFUL in 17s
+```
+
+| Clase de prueba | Capa | Pruebas | Fallidas |
+|---|---|---|---|
+| `domain.model.SimuladorLibranzaTest` | Dominio | 12 | 0 |
+| `domain.model.CompromisoTest` | Dominio | 10 | 0 |
+| `domain.model.ParametrosLibranzaTest` | Dominio | 14 | 0 |
+| `application.usecase.RadicarSolicitudUseCaseTest` | Caso de uso | 7 | 0 |
+| `infrastructure.entrypoint.rest.SolicitudControllerTest` | Controller | 8 | 0 |
+| `infrastructure.entrypoint.rest.GlobalExceptionHandlerTest` | Errores | 7 | 0 |
+| `infrastructure.entrypoint.rest.dto.in.RadicarSolicitudRequestTest` | DTO | 1 | 0 |
+| `infrastructure.persistence.AsociadoPersistenceAdapterTest` | Persistencia | 4 | 0 |
+| `infrastructure.persistence.SolicitudPersistenceAdapterTest` | Persistencia | 3 | 0 |
+| `infrastructure.security.JwtConfigTest` | Seguridad | 7 | 0 |
+| `infrastructure.security.AnalistaAutenticadoTest` | Seguridad | 2 | 0 |
+| **Total** | | **75** | **0** |
+
+## Criterios y escenarios cubiertos
+
+| Criterio / RN | Prueba (capa) |
+|---|---|
+| Gherkin 1: Anexo C, 724.042, sin advertencias | `SimuladorLibranzaTest.dadoAso0001EnPag02_...OfertaDelAnexoC` (dominio); `RadicarSolicitudUseCaseTest.dadoAsociadoNuevoDelAnexoC_...` (caso de uso: SOL-26-003990, ASO-0006, vence 2026-12-21); `SolicitudControllerTest.dadoAsociadoDelAnexoC_...201ConLocation...` (201, `Location`, snake_case, `seguros.VIDA_DEUDOR` 7000, `total_a_pagar`) |
+| Gherkin 2: 8 meses en A → B y 0.0145 | Parametrizada en `SimuladorLibranzaTest` (8 meses, 11 m 29 d → B; 12 m exactos → A); caso de uso y controller |
+| Gherkin 3: > 50 % → 422 y no se guarda nada | `SimuladorLibranzaTest` (ASO-0003, 50 % exacto se ofrece, 50 % + 1 peso rechaza); `CompromisoTest`; caso de uso con `verify(never())` sobre `registrar`, `actualizar`, `siguienteAsociado`, `siguienteSolicitud` y `guardar`; controller 422 con `codigo` y `detalle` |
+| Gherkin 4 | Lo cubre T-06 (pendiente) |
+| RN-01 convenio (PAG-05 e inexistente) | Dominio y caso de uso (`PAGADORA_SIN_CONVENIO`, mensaje exacto, sin escrituras) |
+| RN-02 rangos de monto y plazo | `ParametrosLibranzaTest` (0, -1, 999.999, 1.000.000, 80.000.000, 80.000.001; plazo 11, 12, 72, 73); controller `monto: 900000` → 400 `campo: monto` |
+| RN-04 C sin antigüedad | ASO-0005 → `SEGMENTO_NO_FINANCIABLE` (dominio y caso de uso) |
+| RN-09 alerta 40 % | 40 % exacto sin advertencia, +1 peso con advertencia; ASO-0004 → 715.289, 2.800, 0.4219, `COMPROMISO_ALTO` |
+| RN-12 documento existente | Caso de uso: `actualizar` con los datos nuevos y nunca `registrar` ni `siguienteAsociado` |
+| T-01 handler | 400 `DatoInvalido`, 400 Bean Validation `asociado.salario_neto`, 400 JSON mal formado (`campo: cuerpo`), 422, 404, 409 sin mensaje técnico, 500 con detalle genérico "Error interno" |
+| T-03 persistencia | Adaptadores devuelven dominio, vacío → `Mono` vacío consultando con la agencia, `isNew()` true al registrar y false al actualizar, entidad guardada con agencia, seguro y `radicada` en UTC |
+| T-05 seguridad | Secreto de 31 bytes → `IllegalStateException`; JWT válido decodifica sub/agencia; sin agencia, otra firma o expirado → `BadJwtException`; `rol=ANALISTA` → `ROLE_ANALISTA`; `AnalistaAutenticado.obtener()` → `Analista("p.vargas","AG-07")`; sin contexto → `AuthenticationCredentialsNotFoundException` |
+| Campo desconocido aceptado | `RadicarSolicitudRequestTest` (JsonMapper plano) y el cuerpo del controller con `campo_desconocido` |
+
+## Verificación manual (R5)
+
+Ya se recorrió con curl con la app y `pt-mysql` arriba (ver `docs/evidencia/`): 201 del Anexo C (cuota total 724042), 422 `CAPACIDAD_INSUFICIENTE` sin escrituras, 400 con `errores`, 401 sin token y 403 con un rol distinto de ANALISTA. Ninguna respuesta de error traía stacktrace ni mensaje técnico.
+
+Huecos que las pruebas unitarias no cubren (R5): la cadena real de `SecurityWebFilterChain` (401/403), el SQL de Flyway y las consultas R2DBC derivadas contra MySQL, la atomicidad de `ConsecutivoAdapter` y el rollback de `@Transactional`. Los tres primeros se verificaron con curl; la concurrencia de consecutivos queda como riesgo documentado.
