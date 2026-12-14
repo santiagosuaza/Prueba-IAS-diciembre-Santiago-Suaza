@@ -39,3 +39,12 @@ dependencies {
 tasks.named('test') {
 	useJUnitPlatform()
 }
+
+// Herramienta local para emitir un JWT de prueba (ADR-006). Requiere la variable de entorno JWT_SECRET.
+// Uso: .\gradlew.bat -q generarToken --args="l.rendon AG-12 ANALISTA"
+tasks.register('generarToken', JavaExec) {
+	group = 'herramientas'
+	description = 'Genera un JWT HS256 local: --args="<usuario> <agencia> <rol>"'
+	classpath = sourceSets.test.runtimeClasspath
+	mainClass = 'com.ias.prueba.herramientas.GenerarToken'
+}
