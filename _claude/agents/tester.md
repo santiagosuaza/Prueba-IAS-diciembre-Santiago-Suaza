@@ -51,7 +51,7 @@ Los builders de datos de prueba van en `src/test`, con valores válidos por defe
 4. **Si una prueba falla,** determina con evidencia si el defecto está en la prueba o en producción:
    - si está en la prueba, corrígela;
    - si está en producción, **no la modifiques**. Repórtala con archivo y línea, entrada, resultado esperado frente a obtenido, y causa probable.
-5. **Haz la prueba manual que compensa R5.** Con `pt-mysql` arriba y la app corriendo (`.\gradlew.bat bootRun` en segundo plano desde `prueba/`; si el 8080 está ocupado es la app de Santiago: no la detengas, usa `--args=--server.port=8090` y detén solo ese proceso), recorre con curl (en PowerShell, body desde archivo o `Invoke-RestMethod`; si hay login, obtén el token con `POST /auth/login`):
+5. **Haz la prueba manual que compensa R5.** Con `pt-mysql` arriba y la app corriendo (`.\gradlew.bat bootRun` en segundo plano desde `prueba/`; si el 8080 está ocupado es la app de Santiago: no la detengas, usa `--args=--server.port=8090` y detén solo ese proceso), recorre con curl (en PowerShell, body desde archivo o `Invoke-RestMethod`; si hay login, obtén el token con `POST /auth/login`; si el login da 401 **sin cuerpo**, la instancia es anterior al login: ver `diagnostico-problemas`). Si existe `postman/*.postman_collection.json`, valida que sea JSON válido y que sus requests coincidan con los endpoints y códigos reales. Recorre:
    - camino feliz;
    - 400 por validación, más un JSON con un campo desconocido que debe aceptarse;
    - 404;

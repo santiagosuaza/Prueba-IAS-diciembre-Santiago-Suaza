@@ -21,7 +21,11 @@ description: Usar al hacer commits, documentar decisiones o riesgos, escribir el
    - Mapa de requisitos `RF/RN` → clase / prueba que lo cubre.
 2. **docs/DECISIONES.md** (formato ADR breve por decisión): Contexto · Decisión · Alternativas · Consecuencias.
 3. **docs/RIESGOS.md**: riesgo · probabilidad/impacto · mitigación aplicada · mitigación futura (ver plantilla).
-4. Colección de ejemplos (`docs/requests.http` o Postman) si el enunciado lo pide o ayuda a la revisión.
+4. **Colección Postman obligatoria** (preferencia de Santiago): `postman/<reto>.postman_collection.json` (formato v2.1), validada con `node -e "JSON.parse(require('fs').readFileSync(process.argv[1]))" <ruta>`.
+   - Carpetas: `1. Login` (usuarios de demo; script de tests que guarda `token_<agencia/rol>` con `pm.collectionVariables.set`), luego una carpeta por endpoint con el caso feliz primero y después cada error del contrato (400, 401, 403, 404, 422…).
+   - Auth Bearer `{{token_x}}` por request; el 201 guarda el id creado para encadenar el GET.
+   - Cada request con `pm.test` del status y de los valores del criterio de aceptación (p. ej. la cuota exacta).
+   - Variable de colección `baseUrl = http://localhost:8080`; en el README: «Importar → seleccionar **No environment** → ejecutar *Login* primero».
 
 ## Antes de entregar
 Seguir `docs/CHECKLIST-ENTREGA.md` completo. El entregable debe arrancar en una máquina limpia con: `docker compose up -d` y, en `prueba/`, `./gradlew bootRun` (`.\gradlew.bat bootRun` en Windows).

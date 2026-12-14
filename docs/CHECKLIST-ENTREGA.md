@@ -24,6 +24,7 @@
 
 ## Documentación
 - [ ] README con cómo ejecutar, endpoints, arquitectura, supuestos.
+- [ ] Colección `postman/*.postman_collection.json` válida, con login que guarda el token y un request por código de respuesta del contrato.
 - [ ] `docs/DECISIONES.md` y `docs/RIESGOS.md` completos.
 - [ ] Historial de commits limpio y descriptivo.
 

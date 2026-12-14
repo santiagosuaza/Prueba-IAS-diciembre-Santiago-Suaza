@@ -15,6 +15,7 @@ Vienen de la prueba de libranza (diciembre 2026) y ya están en los agentes y sk
 - **Flujo automático:** planificar → desarrollar → probar → revisar → corregir → documentar, sin pedir aprobación entre pasos.
 - **No tocar la app de Santiago:** si el 8080 está ocupado, verificar en otro puerto (`--args=--server.port=8090`) y detener solo ese proceso.
 - **Curls para PowerShell** (`curl.exe` con body desde archivo o `Invoke-RestMethod`) y ejemplos listos para Postman en el README.
+- **Colección Postman siempre:** `postman/<reto>.postman_collection.json` (v2.1) con carpetas Login → casos felices → errores; el login guarda el token en variables de colección (`pm.collectionVariables.set`), el 201 guarda el id creado y cada request tiene tests del status y campos clave. Variable de colección `baseUrl = http://localhost:8080` y en el README: importar y usar **No environment** (un entorno como UAT con `baseUrl` la pisa). Receta en `documentacion-entrega`.
 
 ## Stack (reactivo, ADR-003)
 - Java 21, Spring Boot 4 (start.spring.io), **Gradle Wrapper**. Proyecto en **`prueba/`**, paquete base **`com.ias.prueba`**.

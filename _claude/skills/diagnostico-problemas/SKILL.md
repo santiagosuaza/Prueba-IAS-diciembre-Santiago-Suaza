@@ -36,6 +36,8 @@ description: Usar cuando algo falla (error de compilación, prueba roja, excepci
 | Protegido responde 500 sin token en vez de 401 | `AuthenticationCredentialsNotFoundException` cae en el handler de `Exception` | `@ExceptionHandler(AuthenticationException.class)` → 401 |
 | Campo JSON sale como `total_apagar` en lugar de `total_a_pagar` | `@JsonNaming(SnakeCaseStrategy)` no separa una letra suelta (`totalAPagar`) | `@JsonProperty("total_a_pagar")` en ese componente |
 | Prueba de autoridades falla con `FACTOR_BEARER` de más | Spring Security 7 añade esa autoridad a todo JWT | Filtrar a las que empiezan por `ROLE_` |
+| `POST /auth/login` responde **401 sin cuerpo** con `WWW-Authenticate: Bearer` (Postman o curl) | La app del 8080 se arrancó **antes** de agregar el login (en esa instancia la ruta no es `permitAll`); el 401 de credenciales malas sí trae `ProblemDetail` | `curl.exe -i` para ver cabeceras; `netstat -ano \| findstr 8080` para el PID; pedir a Santiago que reinicie la app en IntelliJ (no matarla). Verificar el código nuevo en `--server.port=8090` |
+| Postman pega a otra URL o responde distinto con `{{baseUrl}}` | Hay un entorno seleccionado (p. ej. UAT) que define `baseUrl` y pisa la variable de colección | Seleccionar **No environment** o pasar el cursor por `{{baseUrl}}` para ver a qué resuelve |
 | `gradlew.bat` falla desde Git Bash con «no se reconoce…» | Espacio en la ruta (`Prueba IAS`) | Ejecutar desde PowerShell, o `./gradlew` en Git Bash |
 | Un commit arrastra archivos de otro agente / `index.lock` | Varios agentes con `git add -A` en paralelo | `git add` con rutas explícitas; si hay lock, esperar y reintentar (no borrarlo con un git vivo) |
 
