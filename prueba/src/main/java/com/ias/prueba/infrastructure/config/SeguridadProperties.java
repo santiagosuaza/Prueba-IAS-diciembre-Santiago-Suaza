@@ -14,7 +14,13 @@ public record SeguridadProperties(Jwt jwt, List<UsuarioDemo> usuarios) {
         usuarios = usuarios == null ? List.of() : List.copyOf(usuarios);
     }
 
+    /** toString no expone el secreto HS256. */
     public record Jwt(String secreto, int vigenciaHoras) {
+
+        @Override
+        public String toString() {
+            return "Jwt[secreto=****, vigenciaHoras=" + vigenciaHoras + "]";
+        }
     }
 
     /** La clave es el hash con prefijo de algoritmo ({bcrypt}...). toString no la expone. */

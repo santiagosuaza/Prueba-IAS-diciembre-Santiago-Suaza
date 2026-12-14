@@ -25,7 +25,8 @@ management:
       exposure:
         include: health
 
-# Secreto HS256 del JWT (mínimo 32 bytes). Sin valor por defecto: se pasa por variable de entorno.
+# Secreto HS256 del JWT (mínimo 32 bytes). Tiene un valor por defecto conocido SOLO para desarrollo local (arrancar
+# desde el IDE sin configurar nada); todo despliegue real debe definir JWT_SECRET (ADR-006, riesgo R14).
 seguridad:
   jwt:
     secreto: ${JWT_SECRET:un-secreto-local-de-al-menos-32-bytes-0123}  # valor por defecto solo para desarrollo local (ADR-006)

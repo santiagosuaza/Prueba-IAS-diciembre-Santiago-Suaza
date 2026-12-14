@@ -30,7 +30,15 @@ public class JwtEmisorAdapter implements EmisorTokenPort {
     public JwtEmisorAdapter(SeguridadProperties propiedades, Clock reloj) {
         this.codificador = new NimbusJwtEncoder(new ImmutableSecret<>(JwtConfig.clave(propiedades.jwt().secreto())));
         this.reloj = reloj;
-        this.vigencia = Duration.ofHours(propiedades.jwt().vigenciaHoras());
+        this.vigencia = vigencia(propiedades.jwt().vigenciaHoras());
+    }
+
+    /** Falla al arrancar (y no con 500 en cada login) si la vigencia configurada no es positiva. */
+    private static Duration vigencia(int horas) {
+        if (horas <= 0) {
+            throw new IllegalStateException("seguridad.jwt.vigencia-horas debe ser positiva");
+        }
+        return Duration.ofHours(horas);
     }
 
     @Override

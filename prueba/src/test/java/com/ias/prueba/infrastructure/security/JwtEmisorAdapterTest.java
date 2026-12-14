@@ -14,6 +14,8 @@ import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.security.oauth2.jwt.BadJwtException;
 import org.springframework.security.oauth2.jwt.ReactiveJwtDecoder;
 import reactor.test.StepVerifier;
@@ -105,6 +107,16 @@ class JwtEmisorAdapterTest {
 
         // Entonces
         assertEquals("JWT_SECRET debe tener al menos 32 bytes", ex.getMessage());
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0, -1})
+    void dadoVigenciaNoPositiva_cuandoSeCreaElEmisor_entoncesIllegalState(int vigenciaHoras) {
+        // Dado / Cuando
+        var ex = assertThrows(IllegalStateException.class, () -> emisor(SECRETO, vigenciaHoras));
+
+        // Entonces: falla al arrancar, no con 500 en cada login (Me-L1)
+        assertEquals("seguridad.jwt.vigencia-horas debe ser positiva", ex.getMessage());
     }
 
     private static JwtEmisorAdapter emisor(String secreto, int vigenciaHoras) {
