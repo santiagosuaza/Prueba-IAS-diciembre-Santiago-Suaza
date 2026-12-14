@@ -58,12 +58,12 @@ public final class SolicitudRestMapper {
     }
 
     /** [VIDA_DEUDOR 7000] → {"VIDA_DEUDOR": 7000}, en el orden de cálculo. */
-    private static Map<String, Long> aSeguros(List<Seguro> seguros) {
+    static Map<String, Long> aSeguros(List<Seguro> seguros) {
         return seguros.stream().collect(Collectors.toMap(
                 seguro -> seguro.tipo().name(), Seguro::valor, Long::sum, LinkedHashMap::new));
     }
 
-    private static List<String> aAdvertencias(List<Advertencia> advertencias) {
+    static List<String> aAdvertencias(List<Advertencia> advertencias) {
         return advertencias.stream().map(Advertencia::name).toList();
     }
 }

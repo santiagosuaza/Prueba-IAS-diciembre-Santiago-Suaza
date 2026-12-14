@@ -11,6 +11,7 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.bind.support.WebExchangeBindException;
@@ -70,6 +71,15 @@ public class GlobalExceptionHandler {
         ProblemDetail problema = ProblemDetail.forStatusAndDetail(
                 HttpStatus.CONFLICT, "La solicitud entró en conflicto, reintente");
         problema.setTitle("Conflicto");
+        return problema;
+    }
+
+    /** Sin autenticación en el contexto (p. ej. AnalistaAutenticado sin JWT): 401, nunca 500. */
+    @ExceptionHandler(AuthenticationException.class)
+    public ProblemDetail noAutenticado(AuthenticationException ex) {
+        log.warn("Petición sin autenticación válida: {}", ex.getClass().getSimpleName());
+        ProblemDetail problema = ProblemDetail.forStatusAndDetail(HttpStatus.UNAUTHORIZED, "Autenticación requerida");
+        problema.setTitle("No autenticado");
         return problema;
     }
 
