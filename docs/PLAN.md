@@ -168,7 +168,7 @@ Convención para todas las tareas: el desarrollador implementa y hace el commit;
   - Monto 999.999 o 80.000.001, o plazo 11 o 73 → `DatoInvalidoException` con el campo correcto; 1.000.000 / 80.000.000 / 12 / 72 → válidos.
 - **Commit:** `feat(dominio): simulación de cuota, seguros y compromiso de la libranza`.
 
-### T-03 · Persistencia: tablas, semilla, adaptadores y consecutivos (09:20 a 09:30, 10 min)
+### [x] T-03 · Persistencia: tablas, semilla, adaptadores y consecutivos (09:20 a 09:30, 10 min)
 - **Cubre:** RF-03 (semilla), RN-12 (persistir la actualización), RN-14 (ids), la parte de datos de RN-11.
 - **Archivos:**
   - `domain/model/{TipoDocumento, DocumentoIdentidad, Contacto, AsociadoId, Asociado, SolicitudId, Analista, EstadoSolicitud, Solicitud}`, `domain/port/{AsociadoRepositoryPort, SolicitudRepositoryPort, ConsecutivoPort, PagadoraCatalogoPort}`.
