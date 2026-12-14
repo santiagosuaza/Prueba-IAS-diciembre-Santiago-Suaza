@@ -1,0 +1,53 @@
+spring:
+  application:
+    name: prueba
+  # Conexión reactiva (R2DBC) a MySQL del docker-compose del kit (pt-mysql)
+  r2dbc:
+    url: r2dbc:mysql://${DB_HOST:localhost}:${DB_PORT:3306}/${DB_NAME:app}
+    username: ${DB_USER:app}
+    password: ${DB_PASSWORD:app}
+  # Flyway usa JDBC (no soporta R2DBC): misma BD, conexión JDBC solo para migraciones
+  flyway:
+    url: jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3306}/${DB_NAME:app}
+    user: ${DB_USER:app}
+    password: ${DB_PASSWORD:app}
+    locations: classpath:db/migration
+
+# Errores sin fugas de información
+server:
+  error:
+    include-stacktrace: never
+    include-message: never
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+
+# Secreto HS256 del JWT (mínimo 32 bytes). Sin valor por defecto: se pasa por variable de entorno.
+seguridad:
+  jwt:
+    secreto: ${JWT_SECRET}
+
+# Anexo A: parámetros del producto (copiado del enunciado) + pagadoras del Anexo B (ADR-005)
+libranza:
+  monto:        { minimo: 1000000, maximo: 80000000 }      # COP
+  plazo_meses:  { minimo: 12, maximo: 72 }
+  tasa_mensual_vencida_por_segmento:                        # sobre saldo
+    A: 0.0110      # 1,10 % MV
+    B: 0.0145      # 1,45 % MV
+    C: 0.0185      # 1,85 % MV
+  antiguedad_minima_meses: 12          # por debajo, se usa el segmento siguiente
+  seguro_vida_deudor_por_mil_mensual: 0.35    # sobre el monto
+  compromiso:
+    limite_legal: 0.50                 # > 50 %  -> 422 CAPACIDAD_INSUFICIENTE
+    umbral_alerta: 0.40                # > 40 %  -> advertencia COMPROMISO_ALTO
+  vigencia_preaprobacion_dias: 10
+  zona_horaria: America/Bogota
+  pagadoras:
+    - { id: PAG-01, nombre: "Hospital San Telmo",           segmento: A, convenio_vigente: true }
+    - { id: PAG-02, nombre: "Distribuidora Ríos del Valle", segmento: B, convenio_vigente: true }
+    - { id: PAG-03, nombre: "Confecciones Tamarindo",       segmento: C, convenio_vigente: true }
+    - { id: PAG-04, nombre: "Alcaldía de Villa Serena",     segmento: A, convenio_vigente: true }
+    - { id: PAG-05, nombre: "Transportes La Garza",         segmento: B, convenio_vigente: false }

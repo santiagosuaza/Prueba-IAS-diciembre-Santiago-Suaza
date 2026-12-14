@@ -1,0 +1,31 @@
+---
+name: seguridad-api
+description: Usar al exponer endpoints, recibir datos de entrada, manejar credenciales/configuración, errores o datos personales, y como revisión de seguridad antes de entregar. Basado en OWASP API Security Top 10.
+---
+
+# Seguridad por diseño en la API
+
+## Checklist (revisar antes de entregar)
+- [ ] **Validación de entrada** en todos los DTOs: `@NotNull`, `@NotBlank`, `@Size`, `@Positive`, `@Email`, `@Pattern`, `@Digits` para dinero. Límites de tamaño en strings y listas.
+- [ ] **Sin inyección**: solo consultas parametrizadas (Spring Data R2DBC: métodos derivados, `@Query` con `:parametro` o `DatabaseClient.bind`). Nada de concatenar SQL.
+- [ ] **Sin fuga de información**: errores vía ProblemDetail genéricos; `server.error.include-stacktrace=never`; logs sin contraseñas, tokens ni datos personales completos.
+- [ ] **Mass assignment**: los DTOs de entrada solo tienen los campos que el cliente puede enviar (nunca `id`, `estado`, `saldo` si los calcula el sistema). No aceptar entidades de persistencia (`@Table`) en controllers.
+- [ ] **Autorización a nivel de objeto (BOLA)**: si el reto tiene usuarios/dueños, verificar que el recurso pertenece al solicitante, no solo que existe.
+- [ ] **Secretos**: credenciales por variables de entorno (`${DB_PASSWORD}`), `.env` en `.gitignore`, `.env.example` sin valores reales.
+- [ ] **Paginación y límites**: `size` máximo (p.ej. 100) para evitar consumo excesivo de recursos.
+- [ ] **Idempotencia** en operaciones que no deben duplicarse (pagos, reservas): header `Idempotency-Key` o restricción UNIQUE (ver `concurrencia-redis-cache`).
+- [ ] **Dependencias**: versiones estables gestionadas por el BOM de Spring Boot; no agregar librerías innecesarias; `build.gradle` sin librerías sin uso (revisar contra los imports; si no hay auth, sin `spring-boot-starter-security`); sin vulnerabilidades conocidas (escaneo OWASP `dependency-check` si hay tiempo, si no, anotar en RIESGOS).
+- [ ] **Logs**: `WARN` negocio/validación, `ERROR` inesperados; nunca contraseñas, tokens, documentos completos ni bodies enteros (criterios obligatorios §7 y §11 en `docs/CRITERIOS-REVISION.md`).
+- [ ] **Actuator**: exponer solo `health` e `info`.
+
+## Autenticación (solo si el reto la pide)
+- Stack reactivo: `@EnableWebFluxSecurity` + `SecurityWebFilterChain` (`ServerHttpSecurity`) + `spring-boot-starter-oauth2-resource-server` con JWT (`NimbusReactiveJwtDecoder`), API stateless (`NoOpServerSecurityContextRepository`), CSRF deshabilitado solo por ser API stateless con tokens (justificarlo). Spring Authorization Server **no** aplica: solo funciona sobre Servlet.
+- Usuarios: `ReactiveUserDetailsService` sobre la tabla `usuario` (vía puerto R2DBC) + `UserDetailsRepositoryReactiveAuthenticationManager` en `POST /auth/login`.
+- Contraseñas con `BCryptPasswordEncoder` / `DelegatingPasswordEncoder`. Nunca guardar en texto plano.
+- Autorización por rol con `@PreAuthorize` (`@EnableReactiveMethodSecurity`, métodos que devuelven `Mono`/`Flux`) o reglas `pathMatchers(...).hasRole(...)` en `SecurityWebFilterChain`.
+- **Sin auth en el reto:** quitar `spring-boot-starter-security` de `build.gradle` (si queda, todo responde 401 con contraseña generada).
+- Si el reto no pide autenticación: **no inventarla**, pero mencionar en `docs/RIESGOS.md` cómo se agregaría y el riesgo de no tenerla.
+
+## Datos personales
+- Minimizar: guardar y devolver solo lo que el negocio necesita. Enmascarar en respuestas/logs (documento `****1234`).
+- Mencionar Ley 1581 de 2012 (habeas data, Colombia) en la sustentación si el reto maneja datos personales.

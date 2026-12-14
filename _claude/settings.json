@@ -1,0 +1,15 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(./gradlew:*)", "Bash(./gradlew.bat:*)",
+      "Bash(docker compose:*)", "Bash(docker ps:*)", "Bash(docker logs:*)", "Bash(docker exec:*)",
+      "Bash(git status:*)", "Bash(git diff:*)", "Bash(git log:*)", "Bash(git add:*)", "Bash(git commit:*)",
+      "Bash(curl:*)",
+      "PowerShell(.\\gradlew.bat:*)", "PowerShell(./gradlew:*)", "PowerShell(.\\gradlew:*)",
+      "PowerShell(docker compose:*)", "PowerShell(docker ps:*)", "PowerShell(docker logs:*)", "PowerShell(docker exec:*)",
+      "PowerShell(git status:*)", "PowerShell(git diff:*)", "PowerShell(git log:*)", "PowerShell(git add:*)", "PowerShell(git commit:*)",
+      "PowerShell(curl.exe:*)"
+    ],
+    "deny": ["Read(./.env)", "Bash(git push --force:*)", "PowerShell(git push --force:*)"]
+  }
+}

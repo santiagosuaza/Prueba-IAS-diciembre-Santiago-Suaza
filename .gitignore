@@ -1,0 +1,11 @@
+.env
+target/
+build/
+.idea/
+*.iml
+.vscode/
+.DS_Store
+*.log
+.claude/settings.local.json
+.gradle/
+bin/
