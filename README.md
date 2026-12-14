@@ -27,7 +27,7 @@ En Linux o macOS: `cd prueba && ./gradlew test`. El reporte queda en `prueba/bui
 copy .env.example .env
 docker compose up -d
 
-# 2. Secreto del token: obligatorio, de al menos 32 bytes. Use uno propio; nunca lo suba al repositorio.
+# 2. Secreto del token (opcional en local: sin él se usa un valor por defecto de desarrollo). En cualquier otro entorno defina uno propio de al menos 32 bytes.
 $env:JWT_SECRET = "un-secreto-local-de-al-menos-32-bytes-0123"
 
 # 3. Arrancar la API en http://localhost:8080

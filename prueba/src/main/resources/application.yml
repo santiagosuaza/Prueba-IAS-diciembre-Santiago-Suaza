@@ -28,7 +28,7 @@ management:
 # Secreto HS256 del JWT (mínimo 32 bytes). Sin valor por defecto: se pasa por variable de entorno.
 seguridad:
   jwt:
-    secreto: ${JWT_SECRET}
+    secreto: ${JWT_SECRET:un-secreto-local-de-al-menos-32-bytes-0123}  # valor por defecto solo para desarrollo local (ADR-006)
 
 # Anexo A: parámetros del producto (copiado del enunciado) + pagadoras del Anexo B (ADR-005)
 libranza:

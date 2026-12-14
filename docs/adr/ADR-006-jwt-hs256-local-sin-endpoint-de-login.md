@@ -20,5 +20,7 @@ Opción 2: `NimbusReactiveJwtDecoder.withSecretKey`; validador que exige firma, 
 ## Qué acepto a cambio
 Riesgos R2 y R14 de `MATRIZ-RIESGOS.md`. En producción: IdP corporativo con RS256/JWKS.
 
+Para arrancar en local sin configurar nada (por ejemplo desde el IDE), `application.yml` y `generarToken` traen un secreto por defecto **conocido y solo de desarrollo**: `${JWT_SECRET:un-secreto-local-...}`. Cualquier despliegue real debe definir `JWT_SECRET`; con el valor por defecto cualquiera podría firmar tokens.
+
 ## Evidencia
 `infrastructure/security/{SeguridadConfig, JwtConfig, AnalistaAutenticado}`, `src/test/.../herramientas/GenerarToken.java`, tarea `generarToken` en `build.gradle`; `JwtConfigTest`, `AnalistaAutenticadoTest`; curl: 401 sin token y con token adulterado, 403 con `rol=AUDITOR`.
