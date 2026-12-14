@@ -23,6 +23,10 @@ description: Usar al exponer endpoints, recibir datos de entrada, manejar creden
 - Usuarios: `ReactiveUserDetailsService` sobre la tabla `usuario` (vía puerto R2DBC) + `UserDetailsRepositoryReactiveAuthenticationManager` en `POST /auth/login`.
 - Contraseñas con `BCryptPasswordEncoder` / `DelegatingPasswordEncoder`. Nunca guardar en texto plano.
 - Autorización por rol con `@PreAuthorize` (`@EnableReactiveMethodSecurity`, métodos que devuelven `Mono`/`Flux`) o reglas `pathMatchers(...).hasRole(...)` en `SecurityWebFilterChain`.
+- **Token emitido localmente (sin login):** Resource Server HS256 con `NimbusReactiveJwtDecoder.withSecretKey(...)` y una herramienta `generarToken` (tarea Gradle sobre `src/test`) que firma con el mismo secreto. El secreto va con **valor por defecto de desarrollo** (`${JWT_SECRET:un-secreto-local-de-al-menos-32-bytes-0123}`, ≥ 32 bytes) y la herramienta usa el mismo por defecto: así la app arranca desde el IDE sin configurar nada (sin él falla con `Could not resolve placeholder 'JWT_SECRET'`). Documentar en el ADR que ese valor es conocido y que todo despliegue real debe definir `JWT_SECRET`.
+- Claims propios (`agencia`, `rol`): validarlos con un `OAuth2TokenValidator` y mapear `rol` → `ROLE_<rol>` con un converter. **Spring Security 7** añade además la autoridad `FACTOR_BEARER`: en las pruebas comparar solo las autoridades `ROLE_`.
+- Manejar `AuthenticationException` en el `@RestControllerAdvice` → 401 (si no, `AuthenticationCredentialsNotFoundException` cae en el handler genérico y responde 500).
+- Datos personales en `record` (documento, celular, correo): sobrescribir `toString()` enmascarado en el value object y en el DTO de entrada, porque el `toString` automático los filtra a los logs.
 - **Sin auth en el reto:** quitar `spring-boot-starter-security` de `build.gradle` (si queda, todo responde 401 con contraseña generada).
 - Si el reto no pide autenticación: **no inventarla**, pero mencionar en `docs/RIESGOS.md` cómo se agregaría y el riesgo de no tenerla.
 

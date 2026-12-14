@@ -16,9 +16,9 @@ Alcance: $ARGUMENTS (vacío = lo implementado desde la última revisión; `todo`
    - el veredicto;
    - la tabla por sección;
    - los hallazgos **Bloqueantes** y **Mayores**, con archivo y línea.
-4. **Si hay hallazgos,** propón el orden de corrección:
-   - los de código se corrigen con `/desarrollar` y el detalle del hallazgo;
+4. **Si hay hallazgos Bloqueantes o Mayores,** corrígelos sin esperar aprobación:
+   - los de código, con `/desarrollar` y el detalle literal del hallazgo;
    - los de pruebas, con `/probar`.
 
-   Después, `/revisar` otra vez. No corrijas nada sin que Santiago lo vea.
-5. **Si el veredicto es ✅,** sigue con la siguiente tarea o, si ya no quedan, con la documentación (`documentacion-entrega`) y `docs/CHECKLIST-ENTREGA.md`.
+   Después, `/revisar` otra vez (máximo 2 vueltas). Los Menores se corrigen si son baratos; si no, se aceptan por escrito en `docs/REVISION.md`.
+5. **Si el veredicto es ✅,** sigue automáticamente con la siguiente tarea o, si ya no quedan, con la documentación (`documentacion-entrega`) y `docs/CHECKLIST-ENTREGA.md`.

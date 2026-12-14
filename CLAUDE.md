@@ -39,12 +39,12 @@ Después de entregar: `preparar-sustentacion`.
 ## Agentes y comandos (usarlos en este orden)
 | Paso | Comando (lo escribe Santiago) | Agente que lanza | Produce |
 |---|---|---|---|
-| 1. Planificar | `/planificar <ruta o texto del enunciado>` | `planificador` (sin código) | `docs/ANALISIS.md`, `docs/PLAN.md` → **Santiago confirma el plan** |
+| 1. Planificar | `/planificar <ruta o texto del enunciado>` | `planificador` (sin código) | `docs/ANALISIS.md`, `docs/PLAN.md` → una ronda de preguntas de alcance y **sigue solo** |
 | 2. Implementar | `/desarrollar [T-xx … \| siguiente \| todo]` | `desarrollador` (no escribe pruebas) | Código de las tareas del plan |
 | 3. Probar | `/probar [T-xx … \| todo]` | `tester` (no toca producción) | Pruebas unitarias + `docs/EVIDENCIA-PRUEBAS.md` |
 | 4. Revisar | `/revisar [T-xx … \| todo]` | `revisor` (solo lectura) | `docs/REVISION.md`; `/revisar todo` es obligatorio antes de entregar |
 - Si Santiago pide planificar/implementar/probar/revisar sin el comando, delegar en el agente correspondiente igualmente.
-- No saltarse pasos: sin `docs/PLAN.md` confirmado no se implementa; los defectos del tester o revisor vuelven al `desarrollador`.
+- **Flujo automático:** tras responder las preguntas de alcance de `/planificar`, los pasos 2 → 3 → 4 → documentación se encadenan solos, sin esperar aprobación entre ellos. No se salta ningún paso: los defectos del tester o revisor vuelven al `desarrollador` y se re-prueba/re-revisa. Solo se detiene por algo que únicamente Santiago puede hacer.
 - Los skills de conocimiento (`arquitectura-hexagonal-spring`, `persistencia-mysql-r2dbc`, `pruebas-calidad`, `seguridad-api`, `concurrencia-redis-cache`, `diagnostico-problemas`, `documentacion-entrega`) los leen los agentes según la tarea; usarlos también en trabajo directo.
 - Abrir Claude Code en la **raíz del kit** (no dentro de `prueba/`) para que carguen agentes y skills. `docs/` vive en la raíz; el código en `prueba/`.
 

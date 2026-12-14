@@ -20,5 +20,11 @@ Entrada: $ARGUMENTS
    - resumen;
    - lista de tareas `T-xx` con tiempos;
    - supuestos;
-   - **preguntas abiertas**, usando AskUserQuestion si hay decisiones que son suyas.
-5. **Ajusta y espera.** Aplica sus respuestas en `docs/ANALISIS.md`, `docs/PLAN.md` y `docs/DECISIONES.md`. **No pases a desarrollo** hasta que Santiago confirme el plan. Después, sugiere `/desarrollar`.
+   - **preguntas abiertas**, en una sola ronda de AskUserQuestion y solo si cambian el alcance (qué tickets se recortan, si hay pantalla, caché, herramienta de carga). El resto se decide con la opción recomendada y se registra como ADR de `alcance`.
+5. **Ajusta y sigue solo.** Aplica las respuestas en `docs/ANALISIS.md`, `docs/PLAN.md` y `docs/DECISIONES.md` y **arranca el flujo automático** sin esperar más aprobación:
+   1. `/desarrollar todo` (lotes de 2 o 3 tareas);
+   2. `/probar` de cada lote; los defectos vuelven al `desarrollador` y se re-prueba;
+   3. `/revisar todo`; los Bloqueantes y Mayores vuelven al `desarrollador` y se re-revisa;
+   4. documentación de entrega (`documentacion-entrega`) y `docs/CHECKLIST-ENTREGA.md`.
+
+   Entre pasos, informa avance en una línea (qué terminó, evidencia, minuto del reto). Detente solo si falta algo que solo Santiago puede hacer (abrir Docker Desktop, una credencial) o si una decisión cambia el alcance.

@@ -32,6 +32,12 @@ description: Usar cuando algo falla (error de compilación, prueba roja, excepci
 | `Could not resolve ...` en Gradle | Sin red/caché o versión inexistente | `.\gradlew.bat build --refresh-dependencies`; revisar BOM |
 | Puerto 8080/3306 ocupado | Otro proceso (o un `bootRun` anterior) | `netstat -ano \| findstr 8080` |
 | Redis `Connection refused` | Contenedor caído | `docker exec pt-redis redis-cli ping` |
+| `Could not resolve placeholder 'JWT_SECRET'` al arrancar desde IntelliJ | La run configuration no tiene la variable (la de PowerShell no llega al IDE) | Dar valor por defecto de desarrollo: `${JWT_SECRET:...}` (ver `seguridad-api`); la primera línea del log muestra el comando `java` real |
+| Protegido responde 500 sin token en vez de 401 | `AuthenticationCredentialsNotFoundException` cae en el handler de `Exception` | `@ExceptionHandler(AuthenticationException.class)` → 401 |
+| Campo JSON sale como `total_apagar` en lugar de `total_a_pagar` | `@JsonNaming(SnakeCaseStrategy)` no separa una letra suelta (`totalAPagar`) | `@JsonProperty("total_a_pagar")` en ese componente |
+| Prueba de autoridades falla con `FACTOR_BEARER` de más | Spring Security 7 añade esa autoridad a todo JWT | Filtrar a las que empiezan por `ROLE_` |
+| `gradlew.bat` falla desde Git Bash con «no se reconoce…» | Espacio en la ruta (`Prueba IAS`) | Ejecutar desde PowerShell, o `./gradlew` en Git Bash |
+| Un commit arrastra archivos de otro agente / `index.lock` | Varios agentes con `git add -A` en paralelo | `git add` con rutas explícitas; si hay lock, esperar y reintentar (no borrarlo con un git vivo) |
 
 ## Herramientas
 ```powershell

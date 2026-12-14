@@ -23,4 +23,5 @@ Tareas pedidas: $ARGUMENTS
    - qué quedó hecho y con qué evidencia real;
    - desviaciones del plan;
    - tiempo consumido frente al estimado.
-7. **Propón el siguiente paso:** `/probar <tareas>` para esas tareas, o `/desarrollar siguiente`.
+7. **Sigue automáticamente**, sin esperar aprobación: ejecuta `/probar <tareas>` para esas tareas y, si quedan pendientes, continúa con el siguiente lote. Detente solo si falta algo que solo Santiago puede hacer.
+8. **Commits:** pide a los agentes `git add` con rutas explícitas (nunca `git add -A` ni `.`): con agentes en paralelo, un commit puede arrastrar archivos ajenos o chocar con `index.lock`.

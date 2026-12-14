@@ -20,5 +20,5 @@ Tareas a probar: $ARGUMENTS
    - la tabla criterio → prueba → resultado;
    - el resumen real de `gradlew test`;
    - los defectos encontrados.
-5. **Si hay defectos en producción:** muéstralos y propón corregirlos lanzando `/desarrollar` con el detalle del defecto, y luego `/probar` otra vez. No los corrijas sin que Santiago lo vea.
-6. **Si todo está en verde:** sugiere `/revisar <tareas>` para verificar los criterios obligatorios antes de pasar a la siguiente tarea.
+5. **Si hay defectos en producción:** muéstralos y, sin esperar aprobación, lanza `/desarrollar` con el detalle literal del defecto y luego `/probar` otra vez (máximo 2 vueltas; si persiste, detente y explícalo).
+6. **Si todo está en verde:** ejecuta automáticamente `/revisar <tareas>` y, después, el siguiente lote de `/desarrollar`.
