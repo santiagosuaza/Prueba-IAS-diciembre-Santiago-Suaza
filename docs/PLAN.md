@@ -270,7 +270,7 @@ Convención para todas las tareas: el desarrollador implementa y hace el commit;
 - *Si sobra tiempo:* el mismo script con `MODO=get` para el GET (p95 < 150 ms).
 - **Commit:** `test(rendimiento): medición del POST a 8 rps con script Node`.
 
-### T-09 · Documentación y entrega (10:22 a 10:42, 20 min)
+### [x] T-09 · Documentación y entrega (10:22 a 10:42, 20 min)
 - **Cubre:** RF-06, RF-11, RF-12.
 - **Acciones:**
   - `README.md` en la raíz: prerrequisitos, `docker compose up -d`, `JWT_SECRET`, `bootRun`, **un comando de pruebas** (`cd prueba; .\gradlew.bat test`), generar el token, ejemplos curl de POST y GET, Swagger, arquitectura en 10 líneas, supuestos (enlace a ADR-012).
