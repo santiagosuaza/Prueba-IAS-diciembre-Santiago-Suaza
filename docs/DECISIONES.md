@@ -1,5 +1,5 @@
 # Decisiones (de trabajo) — DS-BE-20261119-a8nv
-Inicio: **19:37** (2026-12-14) · Fin de la Parte 1: **20:26** (3 endpoints con sus pruebas en verde, commit 9537d81) · Fin: _pendiente_
+Inicio: **19:37** (2026-12-14) · Fin de la Parte 1: **20:26** (3 endpoints con sus pruebas en verde, commit 9537d81) · Fin: 20:47
 
 > En la entrega, el documentador pasa estas ADR a `DECISIONES.md` en la raíz con la **plantilla de la sección 8 del enunciado** (D-xx: Tema · Contexto · Alternativas · Decisión · Por qué · Consecuencias · Dónde se ve). Los supuestos S-01…S-16 están en `docs/ANALISIS.md` §7.
 

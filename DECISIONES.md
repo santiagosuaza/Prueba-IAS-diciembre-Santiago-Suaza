@@ -1,5 +1,5 @@
 # Registro de decisiones — DS-BE-20261119-a8nv
-Inicio: 19:37 (2026-12-14) · Fin de la Parte 1: 20:26 (3 endpoints con sus pruebas en verde, commit `9537d81`) · Fin: _pendiente_
+Inicio: 19:37 (2026-12-14) · Fin de la Parte 1: 20:26 (3 endpoints con sus pruebas en verde, commit `9537d81`) · Fin: 20:47
 
 Rutas de código relativas a `prueba/src/main/java/com/ias/prueba/` y de pruebas a `prueba/src/test/java/com/ias/prueba/`, salvo que se indique otra cosa. Los commits se pueden ver con `git show <hash>`.
 
