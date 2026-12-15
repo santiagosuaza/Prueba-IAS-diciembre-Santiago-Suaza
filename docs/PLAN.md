@@ -222,7 +222,7 @@ El enunciado define **autenticación simulada** con `X-Usuario: rol:codigo` y ex
 ## 2. Tareas
 Leyenda de capas: **D** dominio · **A** aplicación · **W** web · **P** persistencia · **I** integración · **C** configuración.
 
-### T-01 Esqueleto, errores e identidad (10 min) · RNF-05, RN-11
+### [x] T-01 Esqueleto, errores e identidad (10 min) · RNF-05, RN-11
 - **C**:
   - `build.gradle`:
     - quitar security, oauth2-authorization-server y sus `-test`;

@@ -1,11 +1,14 @@
 spring:
   application:
-    name: prueba
-  # Conexión reactiva (R2DBC) a MySQL del docker-compose del kit (pt-mysql)
+    name: reembolsos
+  # Conexión reactiva (R2DBC) a MySQL del docker-compose (pt-mysql). Credenciales por variable de entorno;
+  # el valor por defecto "app" es solo del contenedor local (riesgo R13).
   r2dbc:
     url: r2dbc:mysql://${DB_HOST:localhost}:${DB_PORT:3306}/${DB_NAME:app}
     username: ${DB_USER:app}
     password: ${DB_PASSWORD:app}
+    pool:
+      max-size: 10   # 10 pods x 10 = 100 = límite de la BD (ADR-020, incidente del 1 de octubre)
   # Flyway usa JDBC (no soporta R2DBC): misma BD, conexión JDBC solo para migraciones
   flyway:
     url: jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3306}/${DB_NAME:app}
@@ -23,40 +26,13 @@ management:
   endpoints:
     web:
       exposure:
-        include: health
+        include: health,info
 
-# Secreto HS256 del JWT (mínimo 32 bytes). Tiene un valor por defecto conocido SOLO para desarrollo local (arrancar
-# desde el IDE sin configurar nada); todo despliegue real debe definir JWT_SECRET (ADR-006, riesgo R14).
-seguridad:
-  jwt:
-    secreto: ${JWT_SECRET:un-secreto-local-de-al-menos-32-bytes-0123}  # valor por defecto solo para desarrollo local (ADR-006)
-    vigencia-horas: 8
-  # Claves de demostración (todas "demo1234", guardadas solo como hash BCrypt); en producción, IdP corporativo (ADR-018)
-  usuarios:
-    - { usuario: l.rendon,   clave: "{bcrypt}$2a$10$S2k5W7mS..RHe8L12neFCOidAKnyOvC4Vu1mUYbCHnJ4IuHUu93Wy", agencia: AG-12, rol: ANALISTA }
-    - { usuario: a.mejia,    clave: "{bcrypt}$2a$10$YYmsS8NfH8nrTEjZd13P.eyv.e78gqbucXyPMMfcIYhz.VdBk9Tw6", agencia: AG-12, rol: ANALISTA }
-    - { usuario: p.vargas,   clave: "{bcrypt}$2a$10$GMU0uCicMvlS8Fvnjuai1u9MaxxtttWPqSrznO2x6XsQzG7sMrk7W", agencia: AG-07, rol: ANALISTA }
-    - { usuario: m.quintero, clave: "{bcrypt}$2a$10$MVgtR7Qk5V2WI4hhB8a7yu65dBvJJjeK.uVY6Jz0bxnXt6IWvf1lK", agencia: AG-03, rol: ANALISTA }
-    - { usuario: x.auditor,  clave: "{bcrypt}$2a$10$3AvTrG4wEo5yb8pkrZkg5..A.GoeISCzhUSx5eDnPMe8Ubjgw/eZy", agencia: AG-12, rol: AUDITOR }
-
-# Anexo A: parámetros del producto (copiado del enunciado) + pagadoras del Anexo B (ADR-005)
-libranza:
-  monto:        { minimo: 1000000, maximo: 80000000 }      # COP
-  plazo_meses:  { minimo: 12, maximo: 72 }
-  tasa_mensual_vencida_por_segmento:                        # sobre saldo
-    A: 0.0110      # 1,10 % MV
-    B: 0.0145      # 1,45 % MV
-    C: 0.0185      # 1,85 % MV
-  antiguedad_minima_meses: 12          # por debajo, se usa el segmento siguiente
-  seguro_vida_deudor_por_mil_mensual: 0.35    # sobre el monto
-  compromiso:
-    limite_legal: 0.50                 # > 50 %  -> 422 CAPACIDAD_INSUFICIENTE
-    umbral_alerta: 0.40                # > 40 %  -> advertencia COMPROMISO_ALTO
-  vigencia_preaprobacion_dias: 10
-  zona_horaria: America/Bogota
-  pagadoras:
-    - { id: PAG-01, nombre: "Hospital San Telmo",           segmento: A, convenio_vigente: true }
-    - { id: PAG-02, nombre: "Distribuidora Ríos del Valle", segmento: B, convenio_vigente: true }
-    - { id: PAG-03, nombre: "Confecciones Tamarindo",       segmento: C, convenio_vigente: true }
-    - { id: PAG-04, nombre: "Alcaldía de Villa Serena",     segmento: A, convenio_vigente: true }
-    - { id: PAG-05, nombre: "Transportes La Garza",         segmento: B, convenio_vigente: false }
+# Banco Cordillera (ADR-005, ADR-014). modo: simulado | http
+banco:
+  modo: simulado
+  url: ${BANCO_URL:http://localhost:9090}
+  timeout: 10s
+  intervalo: 10s
+  lote: 20
+  pausa-entre-pagos: 400ms   # <= 4 req/s; el banco admite 5 req/s por cliente

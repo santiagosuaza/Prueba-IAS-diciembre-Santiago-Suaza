@@ -1,6 +1,7 @@
 package com.ias.prueba.infrastructure.entrypoints.web.error;
 
 import java.util.List;
+import java.util.Locale;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.support.WebExchangeBindException;
 
@@ -16,9 +17,9 @@ final class ErroresValidacion {
                 .toList();
     }
 
-    /** "asociado.salarioNeto" -> "asociado.salario_neto". */
+    /** "nitPrestador" -> "nit_prestador". */
     static String aSnakeCase(String campo) {
-        return campo.replaceAll("([a-z0-9])([A-Z])", "$1_$2").toLowerCase();
+        return campo.replaceAll("([a-z0-9])([A-Z])", "$1_$2").toLowerCase(Locale.ROOT);
     }
 
     private static ErrorCampo aErrorCampo(FieldError error) {
