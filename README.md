@@ -1,145 +1,239 @@
-# Radicación de crédito de libranza: Cooperativa Trébol Andino
+# Servicio de reembolsos — Pulso Seguros de Salud
 
-Ejercicio técnico DD-FS-20261211-libz. Este repositorio entrega:
+Servicio que reemplaza la radicación de reembolsos de Pulso Seguros de Salud. El asegurado radica desde la app la factura de un servicio que pagó fuera de la red. El servicio decide la cobertura con las reglas de la compañía, liquida el deducible y el coaseguro y paga **una sola vez** por medio del Banco Cordillera. El auditor médico resuelve los casos en revisión. Asegurados, auditores y operaciones consultan el estado, cada uno con los datos que le corresponde ver.
 
-- **CRED-201:** API de radicación (`POST /solicitudes`) y de consulta (`GET /solicitudes/{id}`), aislada por agencia, con persistencia y pruebas.
-- **CRED-203:** [POSTMORTEM.md](POSTMORTEM.md), [MATRIZ-RIESGOS.md](MATRIZ-RIESGOS.md) y [COMO-EXTENDER.md](COMO-EXTENDER.md).
-- **CRED-202 (pantalla):** no se construyó; se recortó por prioridad. El motivo y el diseño propuesto están en [ADR-013](docs/adr/ADR-013-lo-que-se-decide-no-hacer.md).
-
-Las decisiones están en [docs/adr/](docs/adr/) (índice en [docs/DECISIONES.md](docs/DECISIONES.md)) y el registro de tiempos en [BITACORA.md](BITACORA.md).
+Prueba técnica DS-BE-20261119-a8nv. Entregables: [DECISIONES.md](DECISIONES.md) · [INCIDENTE.md](INCIDENTE.md) · [RIESGOS.md](RIESGOS.md) · [GUIA-EXTENSION.md](GUIA-EXTENSION.md) · [colección Postman](postman/reembolsos.postman_collection.json).
 
 ## Probar con un solo comando
 
-Solo necesita Java 21. No hacen falta Docker ni la base de datos: las pruebas son unitarias ([ADR-001](docs/adr/ADR-001-pruebas-unitarias-por-capa-sin-contexto-spring.md)).
+Desde la raíz del repositorio, en PowerShell:
 
 ```powershell
 cd prueba; .\gradlew.bat test
 ```
 
-En Linux o macOS: `cd prueba && ./gradlew test`. El reporte queda en `prueba/build/reports/tests/test/index.html`.
+En Linux o macOS: `cd prueba && ./gradlew test`. No necesita la base de datos ni Docker: son pruebas unitarias por capa más la prueba de contrato del banco, que levanta un servidor HTTP en memoria.
+
+Salida esperada (ejecución real del 2026-12-14):
+
+```
+> Task :test
+BUILD SUCCESSFUL in 27s
+```
+
+**300 pruebas, 0 fallos, 0 omitidas** (suma de `prueba/build/test-results/test/*.xml`). El reporte HTML queda en `prueba/build/reports/tests/test/index.html`.
 
 ## Instalar y ejecutar
 
-**Requisitos:** Java 21, Docker Desktop y Node 18 o superior (este último solo para la medición de carga). Los comandos son de PowerShell y se ejecutan desde la raíz del repositorio.
+Requisitos: Java 21 y Docker. Gradle viene con el wrapper; no hay que instalarlo.
 
-```powershell
-# 1. Base de datos MySQL 8.4 (contenedor pt-mysql; usuario app/app, BD app)
-copy .env.example .env
-docker compose up -d
+1. Levantar MySQL 8.4 (contenedor `pt-mysql`, base `app`, usuario `app`):
+   ```powershell
+   docker compose up -d
+   ```
+   El `docker-compose.yml` también levanta Redis y Adminer; el servicio no los usa ([DECISIONES.md](DECISIONES.md), D-15).
+2. Arrancar el servicio. Flyway crea las tablas y carga los datos de 4.1 al arrancar (migraciones V1, V2 y V3):
+   ```powershell
+   cd prueba
+   .\gradlew.bat bootRun
+   ```
+   Queda en `http://localhost:8080`. Para otro puerto: `.\gradlew.bat bootRun --args=--server.port=8092`.
+3. Comprobar: `curl.exe http://localhost:8080/actuator/health` → `{"groups":["liveness","readiness"],"status":"UP"}`.
 
-# 2. Secreto del token (opcional en local: sin él se usa un valor por defecto de desarrollo). En cualquier otro entorno defina uno propio de al menos 32 bytes.
-$env:JWT_SECRET = "un-secreto-local-de-al-menos-32-bytes-0123"
+### Variables de entorno
 
-# 3. Arrancar la API en http://localhost:8080
-cd prueba; .\gradlew.bat bootRun
-```
+| Variable | Por defecto | Uso |
+|---|---|---|
+| `DB_HOST` / `DB_PORT` | `localhost` / `3306` | Servidor MySQL |
+| `DB_NAME` | `app` | Base de datos |
+| `DB_USER` / `DB_PASSWORD` | `app` / `app` (**solo local**, el del contenedor de desarrollo) | Credenciales; en cualquier otro ambiente van por variable de entorno o gestor de secretos (riesgo R13) |
+| `BANCO_URL` | `http://localhost:9090` | URL del Banco Cordillera; solo se usa con `banco.modo: http` |
 
-Al arrancar, Flyway crea las tablas y carga la semilla del Anexo B. El contrato se puede ver en Swagger: <http://localhost:8080/swagger-ui.html>.
+El banco se elige con `banco.modo` en `application.yml`: `simulado` (por defecto, en memoria) o `http` (cliente real). Parámetros del procesador de pagos: `banco.intervalo: 10s`, `banco.lote: 20`, `banco.pausa-entre-pagos: 400ms`, `banco.timeout: 10s`.
 
-> En Git Bash, `gradlew.bat` falla porque la carpeta tiene un espacio (`Prueba IAS`). Use PowerShell.
+## Autenticación (simulada)
 
-## Obtener un token
+Como define el enunciado, cada petición trae el encabezado `X-Usuario` con `rol:codigo`. No hay login ni token ([DECISIONES.md](DECISIONES.md), D-04).
 
-La forma principal es `POST /auth/login` (público, [ADR-018](docs/adr/ADR-018-endpoint-de-login.md)). Responde `{access_token, token_type: "Bearer", expires_in: 28800}`; el token es un JWT HS256 con `sub`, `agencia` y `rol`, válido 8 horas y firmado con `JWT_SECRET`.
+| Rol | Ejemplo | Puede |
+|---|---|---|
+| Asegurado | `X-Usuario: asegurado:R-201` | Radicar para sí mismo y consultar sus reembolsos |
+| Auditor médico | `X-Usuario: auditor:AM-07` | Consultar cualquier reembolso (con diagnóstico) y resolver los que están en revisión |
+| Operaciones | `X-Usuario: operaciones:OP-02` | Consultar cualquier reembolso sin diagnóstico |
 
-```powershell
-# Opción 1: Invoke-RestMethod guarda el token directamente en $env:TOKEN
-$env:TOKEN = (Invoke-RestMethod -Method Post http://localhost:8080/auth/login `
-  -ContentType "application/json" -Body '{"usuario":"a.mejia","clave":"demo1234"}').access_token
+Sin encabezado, con otro formato o con otro rol: **401**.
 
-# Opción 2: curl.exe con el body en un archivo (evita el escape de comillas de PowerShell)
-'{"usuario":"a.mejia","clave":"demo1234"}' | Out-File -Encoding ascii login.json
-curl.exe -s -X POST http://localhost:8080/auth/login -H "Content-Type: application/json" -d "@login.json"
-```
+## Endpoints
 
-Usuarios de demostración (en `application.yml`, la clave solo como hash BCrypt; en producción se usaría el IdP corporativo):
-
-| Usuario | Agencia | Rol | Clave |
+| Método | Ruta | Rol | Respuestas |
 |---|---|---|---|
-| `l.rendon` | AG-12 | ANALISTA | `demo1234` |
-| `a.mejia` | AG-12 | ANALISTA | `demo1234` |
-| `p.vargas` | AG-07 | ANALISTA | `demo1234` |
-| `m.quintero` | AG-03 | ANALISTA | `demo1234` |
-| `x.auditor` | AG-12 | AUDITOR (recibe 403 en `/solicitudes`) | `demo1234` |
+| POST | `/reembolsos` (encabezado `Idempotency-Key` obligatorio) | Asegurado, para sí mismo | 201 creado (con `Location`) · 200 reenvío con la misma clave · 400 datos inválidos · 401 · 403 · 404 asegurado inexistente · 409 factura repetida o clave reutilizada con otra factura |
+| GET | `/reembolsos/{reembolso}` | Dueño, auditor, operaciones | 200 · 401 · 404 inexistente o ajeno |
+| POST | `/reembolsos/{reembolso}/revision` | Auditor | 200 · 400 · 401 · 403 · 404 · 409 no está en revisión · 422 valor reconocido inválido o fuera de vigencia |
+| GET | `/actuator/health` | — | 200 |
 
-Usuario inexistente o clave incorrecta → 401 con el mismo cuerpo («Usuario o clave incorrectos»); campos vacíos → 400.
+Swagger UI: `http://localhost:8080/swagger-ui.html` · OpenAPI: `http://localhost:8080/v3/api-docs`. Los errores siguen RFC 7807 (`application/problem+json`) con un `codigo` estable y sin detalles técnicos.
 
-Alternativa sin la API arriba ([ADR-006](docs/adr/ADR-006-jwt-hs256-local-sin-endpoint-de-login.md)): la tarea Gradle `generarToken` firma con el mismo `JWT_SECRET`:
+## Ejemplos (PowerShell)
 
-```powershell
-cd prueba
-$env:TOKEN = .\gradlew.bat -q generarToken --args="l.rendon AG-12 ANALISTA"   # sub, agencia, rol
-```
+PowerShell 5.1 quita las comillas internas de un JSON pasado a `curl.exe`, así que el cuerpo se manda desde un archivo. Las respuestas de abajo son reales (2026-12-14, base de pruebas). En una base recién cargada el código del reembolso será `RE-7109`.
 
-## Ejemplos
+### Radicar (201)
 
-**Postman:** importa [`postman/radicacion-libranza.postman_collection.json`](postman/radicacion-libranza.postman_collection.json). Ejecuta primero la carpeta «1. Login» (guarda los tokens en variables) y luego cualquier otra petición; cada una trae su prueba del código esperado.
+R-201 (plan esencial) ya consumió su deducible del año (400.000), así que solo aplica el coaseguro del 20 %.
 
 ```powershell
-# Radicar el ejemplo del Anexo C → 201 con cuota_total 724042
-curl.exe -s -X POST http://localhost:8080/solicitudes `
-  -H "Authorization: Bearer $env:TOKEN" -H "Content-Type: application/json" `
-  -d '{\"asociado\":{\"tipo_documento\":\"CC\",\"documento\":\"1020456789\",\"nombres\":\"Natalia Ospina Cárdenas\",\"celular\":\"3157782210\",\"correo\":\"natalia.ospina@correo.co\",\"pagadora_id\":\"PAG-02\",\"fecha_ingreso\":\"2024-06-01\",\"tipo_contrato\":\"INDEFINIDO\",\"salario_neto\":4200000,\"descuentos_vigentes\":950000},\"monto\":20000000,\"plazo_meses\":36}'
-
-# Consultar una solicitud de la semilla (AG-12) → 200, con documento y celular enmascarados y el estado calculado
-curl.exe -s http://localhost:8080/solicitudes/SOL-26-003989 -H "Authorization: Bearer $env:TOKEN"
-
-# La misma consulta con un analista de otra agencia → 404, igual que si el id no existiera
-$env:TOKEN_AG07 = (Invoke-RestMethod -Method Post http://localhost:8080/auth/login `
-  -ContentType "application/json" -Body '{"usuario":"p.vargas","clave":"demo1234"}').access_token
-curl.exe -s -i http://localhost:8080/solicitudes/SOL-26-003989 -H "Authorization: Bearer $env:TOKEN_AG07"
+$base = "http://localhost:8080"
+$archivo = Join-Path $env:TEMP "radicar.json"
+Set-Content $archivo -Encoding ascii -Value '{"asegurado":"R-201","cufe":"d1e2f3a4b5c6d7e8","nit_prestador":"901118274-5","cups":"890202","cantidad":1,"diagnostico":"M54.5","fecha_servicio":"2026-12-01","fecha_factura":"2026-12-01","valor_pagado":200000}'
+curl.exe -s -w "`nHTTP %{http_code}`n" -X POST "$base/reembolsos" -H "Content-Type: application/json" -H "X-Usuario: asegurado:R-201" -H "Idempotency-Key: readme-1" --data-binary "@$archivo"
 ```
 
-| Código | Cuándo |
-|---|---|
-| 201 | Radicada (con `advertencias: ["COMPROMISO_ALTO"]` si el compromiso supera el 40 %) |
-| 400 | Datos inválidos: `errores: [{campo, motivo}]` |
-| 401 / 403 | Sin token o token inválido / rol distinto de `ANALISTA`. En `/auth/login`, 401 si el usuario o la clave no coinciden |
-| 404 | La solicitud no existe, es de otra agencia o el id está mal formado (respuesta idéntica en los tres casos) |
-| 422 | `{codigo, detalle}`: `CAPACIDAD_INSUFICIENTE`, `SEGMENTO_NO_FINANCIABLE` o `PAGADORA_SIN_CONVENIO`. No se guarda nada |
+```
+{"reembolso":"RE-7469","decision":"aprobado","motivo":"cubierto","valor_reconocido":180000,"deducible_aplicado":0,"coaseguro":36000,"valor_a_pagar":144000,"estado":"pago_en_proceso"}
+HTTP 201
+```
 
-## Medición de rendimiento
+Cálculo: reconocido = min(200.000; 180.000 × 1) = 180.000 · deducible = min(180.000; 400.000 − 400.000) = 0 · coaseguro = 20 % × 180.000 = 36.000 · a pagar = 180.000 − 0 − 36.000 = 144.000. El pago lo hace después el procesador programado; el estado pasa a `pagado` en los siguientes ciclos de 10 s.
 
-Con la API arriba y `$env:TOKEN` definido, desde la raíz:
+### Errores clave
+
+| Caso | Cómo | Respuesta real |
+|---|---|---|
+| Reenvío de la app (misma `Idempotency-Key`) | Repetir el comando anterior | `HTTP 200` con el mismo cuerpo `RE-7469`; no crea otro reembolso |
+| La misma factura con el CUFE en mayúsculas y otra clave | `cufe` = `D1E2F3A4B5C6D7E8`, `Idempotency-Key: readme-2` | `HTTP 409` `{"codigo":"FACTURA_REPETIDA","reembolso_existente":"RE-7469",…}` |
+| El CUFE de RE-7103 en mayúsculas (caso del enunciado) | `cufe` = `B7E05C19D4A28F60` con R-201 | `HTTP 409` con `reembolso_existente: "RE-7103"` ([docs/EVIDENCIA-PRUEBAS.md](docs/EVIDENCIA-PRUEBAS.md)) |
+| Radicar para otro asegurado | `X-Usuario: asegurado:R-202` con `asegurado: R-201` | `HTTP 403` `ACCESO_DENEGADO` |
+| Sin `X-Usuario` | — | `HTTP 401` `NO_AUTENTICADO` |
+
+### Consultar (200, según el rol)
 
 ```powershell
-node carga/radicar-8rps.mjs                                               # POST: 8/s durante 60 s, meta p95 < 300 ms
-$env:MODO="get"; $env:ID="SOL-26-003989"; node carga/radicar-8rps.mjs     # GET: meta p95 < 150 ms
+curl.exe -s "$base/reembolsos/RE-7102" -H "X-Usuario: operaciones:OP-02"
 ```
 
-Resultado registrado: POST con p95 de **50,1 ms** y 100 % de respuestas 201; GET con p95 de **20,0 ms**. Las salidas están en [docs/evidencia/](docs/evidencia/) y los límites de la medición en [ADR-014](docs/adr/ADR-014-verificacion-que-se-probo-y-que-no.md).
+```
+{"reembolso":"RE-7102","asegurado":"R-201","documento":"******4128","cufe":"4fa2b9d01c7e6a33","nit_prestador":"901118274-5","cups":"890202","cantidad":1,"fecha_servicio":"2026-10-20","fecha_factura":"2026-10-20","fecha_radicacion":"2026-11-03","valor_pagado":250000,"decision":"aprobado","motivo":"cubierto","estado":"cerrado_sin_pago","liquidacion":{"valor_reconocido":180000,"deducible_aplicado":180000,"coaseguro":0,"valor_a_pagar":0},"pago":{"cuenta_destino":"******9031","tipo_cuenta":"ahorros"}}
+```
+
+Operaciones no ve `diagnostico`; documento y cuenta salen con los últimos 4 dígitos. Con `X-Usuario: auditor:AM-07` la misma respuesta incluye `"diagnostico":"M54.5"`. Con `X-Usuario: asegurado:R-202` (no es el dueño): `HTTP 404` `REEMBOLSO_NO_ENCONTRADO`.
+
+### Resolver una revisión (auditor)
+
+RE-7107 queda `en_revision` porque su CUPS (871121) no está en el tarifario. Con los datos de 4.1 recién cargados:
+
+```powershell
+Set-Content $archivo -Encoding ascii -Value '{"decision":"aprobar","valor_reconocido":150000,"motivo":"soporte medico valido"}'
+curl.exe -s -w "`nHTTP %{http_code}`n" -X POST "$base/reembolsos/RE-7107/revision" -H "Content-Type: application/json" -H "X-Usuario: auditor:AM-07" --data-binary "@$archivo"
+```
+
+```
+{"reembolso":"RE-7107","decision":"aprobado","motivo":"soporte medico valido","valor_reconocido":150000,"deducible_aplicado":150000,"coaseguro":0,"valor_a_pagar":0,"estado":"cerrado_sin_pago"}
+HTTP 200
+```
+
+R-206 (plus) tiene todo su deducible disponible (200.000): se aplican 150.000 y no queda nada por pagar. Otros casos: `valor_reconocido` 200.000 (mayor que lo pagado, 180.000) → `422 VALOR_RECONOCIDO_INVALIDO`; repetir la revisión → `409 REEMBOLSO_NO_EN_REVISION`; `X-Usuario: operaciones:OP-02` → `403`. Salidas reales en [docs/EVIDENCIA-PRUEBAS.md](docs/EVIDENCIA-PRUEBAS.md), casos 16 a 23.
+
+> La revisión cambia los datos. Para dejar la base `app` como en 4.1 hay que recrearla (`docker compose down -v` borra **todos** los datos locales y `docker compose up -d` la vuelve a crear).
+
+### Colección Postman
+
+`postman/reembolsos.postman_collection.json` (formato v2.1). Importar → seleccionar **No environment** → ejecutar en orden. No hay login: el rol va en las variables de colección `usuario_asegurado`, `usuario_otro_asegurado`, `usuario_auditor` y `usuario_operaciones`. La radicación genera un CUFE aleatorio en cada ejecución y guarda el código creado para la consulta. La variable `baseUrl` es `http://localhost:8080`.
 
 ## Arquitectura
 
-Arquitectura hexagonal (puertos y adaptadores) sobre Spring Boot 4 con WebFlux, R2DBC y MySQL 8.4 ([ADR-003](docs/adr/ADR-003-stack-java-webflux-r2dbc-mysql.md)). Código en `prueba/src/main/java/com/ias/prueba/`:
+Hexagonal por agregado, reactiva (WebFlux + R2DBC). El dominio no depende de Spring.
 
-| Capa | Qué contiene |
+```mermaid
+flowchart LR
+    App[App del asegurado / auditor / operaciones] -->|HTTP + X-Usuario| C[ReembolsoController]
+    C --> UC1[RadicarReembolsoUseCase]
+    C --> UC2[ConsultarReembolsoUseCase]
+    C --> UC3[ResolverRevisionUseCase]
+    S[ProcesadorPagosScheduler<br/>cada 10 s] --> UC4[ProcesarPagosPendientesUseCase<br/>sin transacción]
+    UC1 & UC2 & UC3 & UC4 --> D[Dominio: Reembolso, Asegurado, Tarifa,<br/>reglas como Strategy, Usuario]
+    UC1 & UC2 & UC3 & UC4 --> P[(Puertos)]
+    P --> R2[Adaptadores R2DBC] --> DB[(MySQL 8.4)]
+    P --> B[BancoCordilleraHttpAdapter<br/>o simulado] --> BC[Banco Cordillera]
+```
+
+Flujo del pago (la clave para no pagar dos veces): el POST decide y guarda `pago_en_proceso` en una transacción corta, **sin llamar al banco**. El procesador envía la transferencia con `referencia_cliente = "RE" + id` (también como `Idempotency-Key`) y luego la concilia con el GET del banco. Detalle en [INCIDENTE.md](INCIDENTE.md) §5.
+
+```mermaid
+erDiagram
+    ASEGURADO ||--o{ REEMBOLSO : radica
+    TARIFA |o..o{ REEMBOLSO : "cups (sin FK: puede no estar)"
+    ASEGURADO {
+        varchar asegurado PK
+        varchar plan
+        date inicio_vigencia
+        date fin_vigencia
+        decimal deducible_consumido
+        decimal deducible_consumido_anterior
+        varchar numero_cuenta
+    }
+    TARIFA {
+        varchar cups PK
+        varchar tipo_servicio
+        decimal tarifa_unidad
+    }
+    REEMBOLSO {
+        bigint id PK
+        varchar asegurado FK
+        varchar idempotency_key
+        varchar cufe UK
+        varchar estado
+        decimal valor_a_pagar
+        boolean pago_enviado
+        bigint version
+    }
+```
+
+Restricciones clave en `V1__crear_tablas.sql`: `UNIQUE (cufe)` + `CHECK (cufe = LOWER(cufe))`, `UNIQUE (asegurado, idempotency_key)`, `CHECK` del deducible anual por plan e índice `(estado, id)` para el procesador.
+
+Estructura de `prueba/src/main/java/com/ias/prueba/`:
+
+| Paquete | Contenido |
 |---|---|
-| `domain/model/<agregado>` | Las reglas del producto, sin Spring, un paquete por agregado: `libranza` (`SimuladorLibranza`, `CuotaFrancesa`, `Compromiso`, `ParametrosLibranza`), `seguro` (`ReglaSeguro` y sus implementaciones), `solicitud` (vencimiento, estado y visibilidad por agencia), `asociado`, `pagadora` (`Segmento`) y `analista` |
-| `domain/model/<agregado>/gateways` | Puertos que el dominio necesita, junto a su agregado: repositorios de asociado y solicitud, consecutivos y catálogo de pagadoras |
-| `domain/exception` | Excepciones de negocio compartidas (404, 422, 400) |
-| `application/usecase/solicitud` | `RadicarSolicitudUseCase` y `ConsultarSolicitudUseCase`: orquestan y definen la transacción |
-| `infrastructure/entrypoints/web/solicitud` | Controller, DTOs de entrada y salida y mappers REST |
-| `infrastructure/entrypoints/web/error` | `GlobalExceptionHandler` (respuestas `ProblemDetail`) y el formato de errores de validación |
-| `infrastructure/drivenadapters/r2dbc/<agregado>` | Entidades, repositorios R2DBC, adaptadores y mappers de persistencia |
-| `infrastructure/drivenadapters/configuracion` | Catálogo de pagadoras leído de `application.yml` |
-| `infrastructure/security` | Validación del JWT, conversión del rol y obtención del analista autenticado |
-| `infrastructure/config` | Parámetros del Anexo A y armado de beans |
+| `domain/model/{asegurado,tarifa,reembolso,pago,usuario,comun}` | Modelo, reglas y puertos (`gateways/`) |
+| `domain/model/reembolso/reglas` | `ReglaPlazo`, `ReglaVigencia`, `ReglaTarifa`, `ReglaCoberturaPlan`, `EvaluadorRadicacion` |
+| `application/usecase/{reembolso,pago}` | Un caso de uso por clase |
+| `infrastructure/entrypoints/{web,scheduler}` | Controller, DTO, mappers, manejo de errores y el disparador de pagos |
+| `infrastructure/drivenadapters/{r2dbc,bancocordillera}` | Persistencia y cliente del banco (real y simulado) |
+| `infrastructure/{config,security}` | Beans, reloj de Bogotá, `X-Usuario` → `Usuario` |
 
-Para seguir un concepto, por ejemplo «solicitud», se abre la carpeta con ese nombre en cada capa ([ADR-017](docs/adr/ADR-017-paquetes-por-agregado.md)).
+## Mapa de requisitos → código → prueba
 
-Decisiones clave:
+| Requisito | Dónde se implementa | Prueba |
+|---|---|---|
+| RF-01 radicar | `RadicarReembolsoUseCase`, `ReembolsoController.radicar` | `RadicarReembolsoUseCaseTest`, `ReembolsoControllerTest` |
+| RF-02 consultar por rol | `ConsultarReembolsoUseCase`, `DetalleReembolsoRestMapper` | `ConsultarReembolsoUseCaseTest`, `DetalleReembolsoRestMapperTest` |
+| RF-03 revisión del auditor | `ResolverRevisionUseCase`, `ResolucionRevision` | `ResolverRevisionUseCaseTest`, `ResolucionRevisionTest` |
+| RF-04 datos de 4.1 | `V2__datos_iniciales.sql`, `V3__reembolsos_de_ejemplo.sql` | Verificación manual ([docs/EVIDENCIA-PRUEBAS.md](docs/EVIDENCIA-PRUEBAS.md)) |
+| RF-06 los 8 reembolsos de 4.1 en orden | `EvaluadorRadicacion` y reglas | `EvaluadorRadicacionTest.dadoLos8ReembolsosDe41EnOrden_cuandoSeResuelven_entoncesCadaUnoCoincideConElOraculo` |
+| RN-01 factura repetida (mayúsculas) | `Cufe`, `uk_reembolso_cufe`, `findByCufe` | `CufeTest`, `RadicarReembolsoUseCaseTest.dadoCufeYaRadicado_…`, `ReembolsoPersistenceAdapterTest.dadoDuplicateKeyYCufeExistente_…` |
+| RN-02 plazo de 90 días | `ReglaPlazo` | `ReglasRadicacionTest.dadoDiasEntreServicioYRadicacion_cuandoSeEvaluaElPlazo_entoncesElDia90PasaYEl91SeNiega` |
+| RN-03 vigencia actual o anterior | `ReglaVigencia`, `Asegurado` | `ReglasRadicacionTest`, `AseguradoTest` |
+| RN-04 cobertura por plan | `ReglaCoberturaPlan`, `Plan` | `ReglasRadicacionTest.dadoUnPlanYUnCups_…` |
+| RN-05 CUPS sin tarifa → revisión | `ReglaTarifa` | `EvaluadorRadicacionTest.dadoRe7107ConCupsFueraDelTarifario_…` |
+| RN-06 a RN-09 liquidación | `Tarifa`, `Liquidacion`, `Asegurado.liquidar` | `TarifaTest`, `LiquidacionTest`, `AseguradoTest` |
+| RN-11 acceso por rol | `Usuario` | `UsuarioTest`, `ReembolsoControllerTest` |
+| RN-12 datos sensibles | `DetalleReembolsoRestMapper`, `Enmascarador`, `toString` enmascarados | `DetalleReembolsoRestMapperTest`, `DatosSensiblesToStringTest` |
+| RN-14 idempotencia de la app | `RadicarReembolsoUseCase.radicarUnaVez`, `uk_reembolso_idem` | `RadicarReembolsoUseCaseTest.dadoMismaClave…` |
+| RN-15 a RN-17 pago único y conciliación | `ProcesarPagosPendientesUseCase`, `CambioPago`, `Reembolso.referenciaCliente` | `ProcesarPagosPendientesUseCaseTest`, `CambioPagoPorRespuestaDelBancoTest` |
+| RF-10 contrato con el banco | `BancoCordilleraHttpAdapter` | `BancoCordilleraHttpAdapterContratoTest` |
+| Deducible concurrente | `AseguradoR2dbcRepository` (`FOR UPDATE`) | Manual ([docs/EVIDENCIA-PRUEBAS.md](docs/EVIDENCIA-PRUEBAS.md), caso 24) |
 
-- **Aislamiento por agencia:** la agencia sale del token y va dentro del `WHERE` de la consulta; el dominio la vuelve a verificar ([ADR-007](docs/adr/ADR-007-aislamiento-por-agencia-en-consulta-y-dominio.md)).
-- **Sin caché** en la consulta ([ADR-008](docs/adr/ADR-008-sin-cache-en-la-consulta.md)).
-- **Estado `VIGENTE`/`VENCIDA` calculado al leer**, con el reloj de Bogotá ([ADR-011](docs/adr/ADR-011-foto-de-la-oferta-y-estado-calculado-al-leer.md)).
-- **Dinero en `BigDecimal`**, redondeado con `HALF_UP` a peso entero ([ADR-009](docs/adr/ADR-009-bigdecimal-y-redondeo-half-up-por-componente.md)).
+## Medición del endpoint más exigido
 
-## Supuestos
+Con la app arriba, desde `prueba/`:
 
-Están en [ADR-012](docs/adr/ADR-012-supuestos-ante-ambiguedades.md). Los principales:
+```powershell
+.\gradlew.bat -q medirRadicacion --args="http://localhost:8080"
+```
 
-- Si el asociado ya existe, se actualizan sus datos laborales **y su contacto**.
-- Una pagadora que no está en el catálogo responde `PAGADORA_SIN_CONVENIO`.
-- Con 12 meses exactos de antigüedad, el asociado ya no sube de segmento.
-- El correo no se enmascara.
+Radica a 6 por segundo durante 60 s (el pico de diciembre) y consulta a 20 por segundo durante 30 s. **Crea 360 reembolsos**: úsala contra una base de pruebas (`$env:DB_NAME = "app_t06"` antes de `bootRun`), no contra `app`. Resultado real (evidencia de 20:30): POST p95 **68 ms** (objetivo 3 s), GET p95 **28 ms** (objetivo 300 ms), 0 errores. Repetida al verificar este README (20:44, puerto 8092, base `app_t06`): POST p95 63 ms y GET p95 15 ms, 360 × 201 y 600 × 200. Detalle y límites en [RIESGOS.md](RIESGOS.md) y [docs/evidencia/medicion-radicacion.txt](docs/evidencia/medicion-radicacion.txt).
+
+## Supuestos y fuera de alcance
+
+Los supuestos S-01 a S-16 (CUFE de 16 a 96 caracteres, fecha de radicación del servidor, orden de las reglas, 404 al no dueño, datos enmascarados para todos…) están en [DECISIONES.md](DECISIONES.md#supuestos). Fuera de alcance: login/JWT, la lista paginada por asegurado (documentada en [GUIA-EXTENSION.md](GUIA-EXTENSION.md)), cifrado en reposo, calendario de días hábiles del banco y pruebas automáticas contra MySQL real (ver "Lo que dejé fuera y por qué" en [DECISIONES.md](DECISIONES.md)).
