@@ -1,352 +1,241 @@
-| | |
-|---|---|
-| **De** | Líder técnico, Crédito Digital — Cooperativa Trébol Andino |
-| **Para** | Candidato(a) a Desarrollador(a) de Software |
-| **Asunto** | Ejercicio técnico DD-FS-20261211-libz · Radicación de crédito de libranza |
-| **Duración** | 120 minutos de reloj, contados desde que abres este archivo |
+# Prueba técnica — Desarrollador de Software (back-end) — DS-BE-20261119-a8nv
 
----
+## 1. Antes de empezar
 
-> **TL;DR** — Vas a construir el servicio (y, si te alcanza, la pantalla) que calcula y radica un crédito de libranza, a escribir el postmortem de un incidente de fuga de información entre agencias y a dejar listo cómo extender el producto. Tres tickets, un registro de decisiones en formato ADR y una bitácora con tres horas. Lo que no alcances, lo explicas.
+- Tienes 120 minutos desde que abres este documento. Registra en DECISIONES.md la hora de inicio, la hora en que terminaste la Parte 1 y la hora de fin.
+- Lee todo el enunciado antes de empezar. Las tres partes son obligatorias.
+- Tiempo sugerido: Parte 1 30 min · Parte 2 25 min · Parte 3 20 min · DECISIONES.md 12 min.
+- Si el tiempo no alcanza, trabaja en este orden: Parte 1, Parte 2, Parte 3. Entrega lo que tengas y explica en DECISIONES.md qué faltó y cómo lo resolverías.
+- No se espera: interfaz gráfica; despliegue en la nube; integración con proveedores reales de autenticación; más endpoints, pantallas o entidades de los indicados.
+- Si algo es ambiguo, no preguntes: decide, documenta el supuesto en DECISIONES.md y sigue.
+- Se valora la solución más adecuada para el contexto descrito: rendimiento, seguridad, mantenibilidad y buenas prácticas. Que funcione no basta.
 
----
+## 2. Contexto de negocio
 
-## ☑ Lo que debe existir en tu repositorio al final
+Pulso Seguros de Salud vende planes de salud voluntarios, esencial y plus, a 310.000 asegurados en Colombia. Cuando un asegurado se atiende fuera de la red, paga el servicio y luego pide el reembolso desde la app: carga la factura electrónica y sus datos, la compañía decide si la cubre, liquida el deducible y el coaseguro y le transfiere el valor a su cuenta por medio del Banco Cordillera.
 
-- [ ] `README.md` — instalar, ejecutar y **probar con un solo comando**.
-- [ ] `BITACORA.md` — tres horas: inicio, cierre de CRED-201 y fin. Lo que faltó y cómo lo harías.
-- [ ] `docs/adr/` — **un archivo por decisión** (`ADR-001-<titulo>.md`, `ADR-002-…`), con la plantilla del Anexo F.
-- [ ] `POSTMORTEM.md` — ticket CRED-203.
-- [ ] `MATRIZ-RIESGOS.md` — ticket CRED-203.
-- [ ] `COMO-EXTENDER.md` — ticket CRED-203.
-- [ ] Historia de commits pequeña y legible (se revisa).
+El jueves 1 de octubre de 2026, después de un correo masivo que invitaba a radicar las facturas pendientes, la radicación colapsó desde las 10:00. A las 14:30 se desactivó en la app y al día siguiente aparecieron 37 reembolsos pagados dos veces. En diciembre se espera casi el doble del tráfico de ese día.
 
----
+## 3. Objetivo
 
-## Reglas de juego
+Construir el servicio de reembolsos que reemplazará el componente actual: recibe la radicación desde la app, decide la cobertura con las reglas de la compañía, liquida el deducible y el coaseguro, paga una sola vez por medio del Banco Cordillera, permite al auditor médico resolver los casos en revisión y permite consultar el estado, también en las jornadas de diciembre. Lo mantendrán desarrolladores recién vinculados.
 
-| Regla | Detalle |
-|---|---|
-| Orden de prioridad | CRED-201 → CRED-203 → CRED-202. Si debes recortar, recorta desde el final. |
-| Tiempo sugerido | CRED-201: 35 min · CRED-202: 25 min · CRED-203: 20 min · ADR y bitácora: 15 min · holgura: 25 min |
-| Dudas | No se responden preguntas. Decide, registra el supuesto en un ADR y continúa. |
-| Tecnología | Libre: lenguaje, framework, base de datos (local o embebida) y framework de interfaz. |
-| Fuera de alcance | Más de una pantalla, endpoints o entidades adicionales, despliegue en la nube, proveedor de identidad real, diseño visual de alta fidelidad. |
-| IA | Permitida. En la sustentación (30 min, sin IA) recorrerás tu código de memoria, defenderás cada ADR y harás un cambio en vivo. Lo que no puedas explicar no cuenta. |
-| Qué se valora | La solución adecuada al contexto (seguridad, rendimiento, mantenibilidad), no solo que funcione. |
+## 4. Datos iniciales y glosario
 
----
+Estos son los únicos insumos de la prueba. No necesitas buscar información externa.
 
-## El negocio en cinco párrafos
+### 4.1 Datos de ejemplo
 
-**Trébol Andino** es una cooperativa de ahorro y crédito con 54 agencias. Su producto estrella es el **crédito de libranza**: el asociado autoriza a la empresa donde trabaja (la *pagadora*) a descontar la cuota directamente de su nómina. Solo se presta a asociados cuya pagadora tiene convenio vigente con la cooperativa.
+Asegurados (deducible_consumido corresponde a la vigencia indicada; deducible_consumido_anterior, a la vigencia inmediatamente anterior cuando la póliza se renovó sin interrupción)
 
-Unos **310 analistas** radican cerca de **2.600 solicitudes al día**. El pico ocurre los primeros cinco días hábiles de cada mes, entre las 8 y las 10 de la mañana, cuando llegan las nóminas: hasta **8 radicaciones por segundo** en todo el país.
+| asegurado | documento | nombre | poliza | plan | inicio_vigencia | fin_vigencia | estado | deducible_consumido | deducible_consumido_anterior | cuenta |
+|---|---|---|---|---|---|---|---|---|---|---|
+| R-201 | CC 1036654128 | Natalia Andrea Gómez Restrepo | PS-44102 | esencial | 2026-03-01 | 2027-02-28 | activo | 150000 | 400000 | ahorros 4521889031 |
+| R-202 | CC 71789345 | Hernán Darío Zapata Vélez | PS-44310 | plus | 2026-10-01 | 2027-09-30 | activo | 0 | 200000 | corriente 0187334520 |
+| R-203 | CC 1017245890 | Carolina Mejía Arango | PS-45021 | esencial | 2026-06-15 | 2027-06-14 | activo | 380000 | | ahorros 3009126684 |
+| R-204 | CC 43567812 | Luz Elena Cardona Ortiz | PS-43876 | plus | 2025-12-01 | 2026-11-30 | activo | 200000 | 120000 | ahorros 7720045193 |
+| R-205 | CC 1128440391 | Mateo Alejandro Ruiz Sánchez | PS-42990 | esencial | 2025-08-01 | 2026-07-31 | vencido | 380000 | | ahorros 1290377418 |
+| R-206 | CC 1000378452 | Isabela Torres Quintero | PS-45330 | plus | 2026-09-01 | 2027-08-31 | activo | 0 | | ahorros 5603318827 |
 
-El analista atiende al asociado en la agencia, en un computador que **comparten varios analistas por turnos**; nadie cierra el navegador entre una atención y otra. Cada analista pertenece a una sola agencia y **solo puede ver las solicitudes de su agencia**: una solicitud de otra agencia, para él, **no existe**.
+Tarifario de reembolso (valor máximo por unidad)
 
-La cuota de una libranza no puede comprometer más de la mitad del salario del asociado. Por eso, antes de radicar, el sistema calcula la cuota y la compara con lo que el asociado ya tiene descontado de nómina.
-
-El 1 de diciembre de 2026 un analista de una agencia vio la solicitud de un asociado de otra agencia. La cooperativa apagó la función nueva que lo causó y ahora quiere el corte reconstruido, con el postmortem y la ruta para encenderla de nuevo sin repetir el error.
-
----
-
-## Ticket CRED-201 · Servicio de radicación (API + persistencia)
-
-**Como** analista de agencia **quiero** radicar una solicitud de libranza y consultarla después **para** entregar al asociado su cuota y la vigencia de la preaprobación.
-
-Implementa los dos endpoints del **Anexo C** sobre **dos entidades: asociado y solicitud**. Usa el Anexo B como semilla y el Anexo A como configuración (no como tablas).
-
-### Reglas del producto
-
-1. La cuota de capital e intereses es **fija** (sistema francés) con la tasa mensual vencida del segmento de riesgo de la pagadora:
-
-   `cuota = monto × i × (1 + i)^n ÷ ((1 + i)^n − 1)`
-
-2. Si el asociado lleva **menos de 12 meses completos** en la pagadora a la fecha de la solicitud, se usa la tasa del **segmento siguiente** (A → B, B → C). Un segmento C que deba subir **no se financia**.
-3. El **seguro de vida deudor** es obligatorio: tasa mensual sobre el monto aprobado, sumado a la cuota.
-4. **Cuota total mensual** = capital e intereses + seguros. Todo en pesos enteros.
-5. **Compromiso** = (descuentos vigentes + cuota total) ÷ salario neto. Por encima del límite legal no se radica; por encima del umbral de alerta se radica con advertencia.
-6. La preaprobación **vence 10 días calendario** después de radicada. La consulta la muestra como `VENCIDA` pasado ese plazo.
-7. Un analista que consulta una solicitud de **otra agencia recibe 404**.
-8. Si el documento del asociado ya existe, se actualizan sus datos laborales con los enviados.
-
-### Criterios de aceptación
-
-```gherkin
-Escenario: Radicación dentro de la capacidad
-  Dado el asociado del ejemplo del Anexo C, con 30 meses en la pagadora PAG-02 (segmento B)
-  Cuando el analista radica 20.000.000 a 36 meses
-  Entonces recibe 201 con cuota_total 724.042 y sin advertencias
-
-Escenario: Antigüedad menor a 12 meses
-  Dado un asociado con 8 meses en una pagadora de segmento A
-  Cuando radica cualquier monto
-  Entonces la tasa aplicada es la del segmento B
-
-Escenario: Compromiso por encima del límite
-  Dado un asociado cuyo compromiso con la nueva cuota supera el 50 %
-  Cuando radica
-  Entonces recibe 422 con codigo CAPACIDAD_INSUFICIENTE y no se guarda nada
-
-Escenario: Solicitud de otra agencia
-  Dado una solicitud radicada en la agencia AG-12
-  Cuando un analista de AG-07 la consulta
-  Entonces recibe 404, igual que si el id no existiera
-```
-
-**Entregables:** código del servidor, pruebas del servidor, `README.md`.
-
----
-
-## Ticket CRED-202 · Pantalla «Radicar libranza»
-
-**Como** analista **quiero** diligenciar la solicitud en una sola pantalla **para** ver la cuota y radicarla sin errores.
-
-- Formulario con los datos del asociado, los laborales y la solicitud (monto y plazo). Resultado con: tasa aplicada, cuota de capital e intereses, seguros, cuota total, compromiso, advertencias y vencimiento.
-- Los analistas copian los montos del desprendible de nómina **tal como vienen**: `$ 4.200.000` o `4.200.000`.
-- El plazo se elige entre 12 y 72 meses **también con teclado**.
-- Las validaciones del formulario son las mismas del servidor; un error del servidor aparece **junto al campo** que lo causó.
-- Botón **«Nueva atención»**: deja la pantalla sin rastro del asociado anterior. Lo mismo tras **5 minutos sin actividad**.
-- El resultado muestra documento y celular **enmascarados**.
-- Accesibilidad **WCAG 2.2 AA**.
-
-**Entregables:** código del cliente, pruebas del cliente.
-
----
-
-## Ticket CRED-203 · Postmortem, riesgos y extensión
-
-Con lo ocurrido el 1 de diciembre (**Anexo D**):
-
-- **`POSTMORTEM.md`** — Qué pasó, para quién y cuánto duró; **causa raíz y capa**; evidencia citada **por hora** del registro; hipótesis que descartaste y por qué; acciones para que no se repita; y **cómo cumplir la petición de las 15:40** sin reabrir la fuga.
-- **`MATRIZ-RIESGOS.md`** — Riesgos técnicos de **tu** corte, en una matriz probabilidad × impacto, cada uno con su mitigación y su responsable (rol).
-- **`COMO-EXTENDER.md`** — Instrucciones para que un desarrollador junior agregue, sin ayuda, el **seguro de desempleo opcional** del **Anexo E**.
-
----
-
-## Requisitos no funcionales
-
-| Atributo | Meta |
-|---|---|
-| Radicación (`POST /solicitudes`) | p95 < 300 ms sostenido a 8 solicitudes/s |
-| Consulta (`GET /solicitudes/{id}`) | p95 < 150 ms |
-| Pantalla | LCP < 2,5 s en equipo de agencia; Chrome y Edge |
-| Accesibilidad | WCAG 2.2 AA; todo el formulario operable con teclado |
-| Datos personales | Ni en el equipo compartido al terminar la atención, ni en logs ni en cachés |
-| Aislamiento | Cada analista ve solo las solicitudes de su agencia |
-| Identidad | Token firmado emitido localmente con analista, agencia y rol `ANALISTA` |
-
-**Verificación mínima:** pruebas automatizadas con un solo comando, **una medición de rendimiento** del endpoint más exigido y **una revisión automática de accesibilidad**. En un ADR indica qué probaste, qué no y por qué.
-
----
-
-## Cómo sabemos que terminaste
-
-| Ticket | Terminado cuando… |
-|---|---|
-| CRED-201 | Los endpoints cumplen las reglas y los criterios de aceptación, y las pruebas pasan con un comando. |
-| CRED-202 | La pantalla funciona contra tu API, valida igual que el servidor y sus pruebas pasan. |
-| CRED-203 | El postmortem ubica la causa en la capa correcta con evidencia, y la guía permite extender sin ayuda. |
-| ADR y bitácora | Cada decisión tiene alternativas y la bitácora tiene las tres horas. |
-
----
-
-# Anexos
-
-## Anexo A · Parámetros del producto (configuración)
-
-```yaml
-libranza:
-  monto:        { minimo: 1000000, maximo: 80000000 }      # COP
-  plazo_meses:  { minimo: 12, maximo: 72 }
-  tasa_mensual_vencida_por_segmento:                        # sobre saldo
-    A: 0.0110      # 1,10 % MV
-    B: 0.0145      # 1,45 % MV
-    C: 0.0185      # 1,85 % MV
-  antiguedad_minima_meses: 12          # por debajo, se usa el segmento siguiente
-  seguro_vida_deudor_por_mil_mensual: 0.35    # sobre el monto
-  compromiso:
-    limite_legal: 0.50                 # > 50 %  → 422 CAPACIDAD_INSUFICIENTE
-    umbral_alerta: 0.40                # > 40 %  → advertencia COMPROMISO_ALTO
-  vigencia_preaprobacion_dias: 10
-  zona_horaria: America/Bogota
-```
-
-## Anexo B · Semilla
-
-```json
-{
-  "pagadoras": [
-    { "id": "PAG-01", "nombre": "Hospital San Telmo",            "segmento": "A", "convenio_vigente": true  },
-    { "id": "PAG-02", "nombre": "Distribuidora Ríos del Valle",  "segmento": "B", "convenio_vigente": true  },
-    { "id": "PAG-03", "nombre": "Confecciones Tamarindo",        "segmento": "C", "convenio_vigente": true  },
-    { "id": "PAG-04", "nombre": "Alcaldía de Villa Serena",      "segmento": "A", "convenio_vigente": true  },
-    { "id": "PAG-05", "nombre": "Transportes La Garza",          "segmento": "B", "convenio_vigente": false }
-  ],
-  "asociados": [
-    { "id": "ASO-0001", "tipo_documento": "CC", "documento": "1020456789", "nombres": "Natalia Ospina Cárdenas",
-      "pagadora_id": "PAG-02", "fecha_ingreso": "2024-06-01", "tipo_contrato": "INDEFINIDO",
-      "salario_neto": 4200000, "descuentos_vigentes": 950000 },
-    { "id": "ASO-0002", "tipo_documento": "CC", "documento": "43871220", "nombres": "Ruth Elena Montoya",
-      "pagadora_id": "PAG-01", "fecha_ingreso": "2026-03-15", "tipo_contrato": "INDEFINIDO",
-      "salario_neto": 3100000, "descuentos_vigentes": 0 },
-    { "id": "ASO-0003", "tipo_documento": "CE", "documento": "998812", "nombres": "Iván Dario Pérez Lugo",
-      "pagadora_id": "PAG-03", "fecha_ingreso": "2021-08-02", "tipo_contrato": "INDEFINIDO",
-      "salario_neto": 5600000, "descuentos_vigentes": 2300000 },
-    { "id": "ASO-0004", "tipo_documento": "CC", "documento": "71338904", "nombres": "Hernán Castaño Ruiz",
-      "pagadora_id": "PAG-04", "fecha_ingreso": "2019-02-01", "tipo_contrato": "FIJO",
-      "salario_neto": 2650000, "descuentos_vigentes": 400000 },
-    { "id": "ASO-0005", "tipo_documento": "PA", "documento": "AQ552190", "nombres": "Daniela Suárez Peña",
-      "pagadora_id": "PAG-03", "fecha_ingreso": "2026-09-01", "tipo_contrato": "FIJO",
-      "salario_neto": 2900000, "descuentos_vigentes": 150000 }
-  ],
-  "solicitudes": [
-    { "id": "SOL-26-003987", "asociado_id": "ASO-0004", "agencia": "AG-03", "analista": "m.quintero",
-      "monto": 8000000,  "plazo_meses": 12, "segmento_aplicado": "A", "radicada": "2026-11-20T09:05:00-05:00" },
-    { "id": "SOL-26-003988", "asociado_id": "ASO-0002", "agencia": "AG-07", "analista": "p.vargas",
-      "monto": 12000000, "plazo_meses": 24, "segmento_aplicado": "B", "radicada": "2026-12-01T08:21:00-05:00" },
-    { "id": "SOL-26-003989", "asociado_id": "ASO-0001", "agencia": "AG-12", "analista": "l.rendon",
-      "monto": 20000000, "plazo_meses": 36, "segmento_aplicado": "B", "radicada": "2026-12-01T08:47:00-05:00" }
-  ]
-}
-```
-
-## Anexo C · Contrato
-
-```yaml
-# Autenticación: Bearer firmado localmente. Claims: sub (analista), agencia, rol = ANALISTA.
-
-POST /solicitudes:            # rol ANALISTA
-  request:
-    asociado:
-      tipo_documento: CC            # CC | CE | PA
-      documento: "1020456789"
-      nombres: Natalia Ospina Cárdenas
-      celular: "3157782210"
-      correo: natalia.ospina@correo.co
-      pagadora_id: PAG-02
-      fecha_ingreso: 2024-06-01
-      tipo_contrato: INDEFINIDO     # INDEFINIDO | FIJO
-      salario_neto: 4200000
-      descuentos_vigentes: 950000
-    monto: 20000000
-    plazo_meses: 36
-  responses:
-    201:
-      id: SOL-26-004512
-      asociado_id: ASO-0001
-      segmento_aplicado: B
-      tasa_mensual: 0.0145
-      cuota_capital_interes: 717042
-      seguros: { VIDA_DEUDOR: 7000 }
-      cuota_total: 724042
-      total_a_pagar: 26065512
-      compromiso: 0.3986
-      advertencias: []              # COMPROMISO_ALTO
-      vence: 2026-12-21
-    400: datos inválidos, con lista de { campo, motivo }
-    401: sin token o token inválido
-    403: rol distinto de ANALISTA
-    422: { codigo, detalle }        # CAPACIDAD_INSUFICIENTE | SEGMENTO_NO_FINANCIABLE | PAGADORA_SIN_CONVENIO
-
-GET /solicitudes/{id}:        # rol ANALISTA
-  responses:
-    200: solicitud completa con asociado; documento "XXXXXX6789" y celular "XXXXXX2210";
-         estado VIGENTE | VENCIDA
-    404: no existe o es de otra agencia
-```
-
-## Anexo D · Lo que pasó el 1 de diciembre de 2026
-
-**Despliegues del día**
-
-| Hora | Componente | Versión | Nota del cambio |
+| cups | descripcion | tipo_servicio | tarifa_unidad |
 |---|---|---|---|
-| 07:10 | web-radicacion | 5.1.0 | Nueva paleta de colores y reorganización del formulario |
-| 07:12 | api-creditos | 3.2.0 | «Caché en memoria para el GET de solicitudes; baja el p95 de 210 a 35 ms». Bandera `consulta-cache=on`. Llave de caché: `id` de la solicitud. Sin tamaño máximo. TTL 24 h |
+| 890202 | Consulta de primera vez por medicina especializada | consulta_especialista | 180000 |
+| 890302 | Consulta de control por medicina especializada | consulta_especialista | 140000 |
+| 883512 | Resonancia magnética de rodilla | imagenologia | 950000 |
+| 881332 | Ecografía de abdomen total | imagenologia | 220000 |
+| 903895 | Perfil lipídico | laboratorio | 85000 |
+| 931000 | Sesión de terapia física integral | terapia | 70000 |
 
-**Métricas (api-creditos, 4 instancias)**
+Reembolsos radicados (el CUFE aparece abreviado a 16 caracteres)
 
-| Hora | GET p95 | POST p95 | Heap JVM | Pausas GC p99 | Errores 5xx |
-|---|---|---|---|---|---|
-| 07:00 | 210 ms | 140 ms | 48 % | 30 ms | 0 % |
-| 08:00 | 34 ms | 138 ms | 55 % | 32 ms | 0 % |
-| 08:05 | — | — | — | — | 22 % durante 40 s |
-| 09:30 | 36 ms | 260 ms | 81 % | 410 ms | 0,3 % |
-| 10:50 | 41 ms | 690 ms | 93 % | 1.900 ms | 4 % |
-| 11:15 | 205 ms | 150 ms | 52 % | 35 ms | 0 % |
+| reembolso | asegurado | cufe | nit_prestador | cups | cantidad | diagnostico | fecha_servicio | fecha_factura | fecha_radicacion | valor_pagado |
+|---|---|---|---|---|---|---|---|---|---|---|
+| RE-7101 | R-205 | 9c41e07ab2d3f518 | 900412563-1 | 890302 | 1 | I10 | 2026-07-15 | 2026-07-15 | 2026-10-02 | 160000 |
+| RE-7102 | R-201 | 4fa2b9d01c7e6a33 | 901118274-5 | 890202 | 1 | M54.5 | 2026-10-20 | 2026-10-20 | 2026-11-03 | 250000 |
+| RE-7103 | R-201 | b7e05c19d4a28f60 | 830097145-2 | 883512 | 1 | M23.2 | 2026-10-28 | 2026-10-29 | 2026-11-05 | 1200000 |
+| RE-7104 | R-204 | 0d93a6f2e81b4c75 | 900861320-8 | 931000 | 4 | M75.1 | 2026-11-04 | 2026-11-04 | 2026-11-09 | 280000 |
+| RE-7105 | R-202 | e2c8417b06f9d3a1 | 901230456-3 | 881332 | 1 | K80.2 | 2026-09-22 | 2026-10-05 | 2026-11-10 | 300000 |
+| RE-7106 | R-203 | 5a1fd86c3e20b947 | 900155782-0 | 903895 | 1 | E78.0 | 2026-08-10 | 2026-11-02 | 2026-11-12 | 95000 |
+| RE-7107 | R-206 | c63b2e94f7a0185d | 830114906-4 | 871121 | 1 | J18.9 | 2026-11-08 | 2026-11-08 | 2026-11-13 | 180000 |
+| RE-7108 | R-203 | 7f08d5b1a4c9e236 | 900861320-8 | 931000 | 3 | M54.2 | 2026-11-06 | 2026-11-06 | 2026-11-16 | 210000 |
 
-**Extracto de logs de api-creditos**
+Registros y métricas del componente actual el jueves 2026-10-01 (hora de Bogotá; las seis últimas líneas son del día siguiente):
 
 ```text
-2026-12-01T08:05:02 WARN  db failover primary→replica iniciado
-2026-12-01T08:05:43 INFO  db failover completado; pool reconectado
-2026-12-01T08:47:31 INFO  POST /solicitudes agencia=AG-12 analista=l.rendon doc=1020456789 201 id=SOL-26-003989
-2026-12-01T09:13:55 INFO  GET /solicitudes/SOL-26-003989 agencia=AG-12 analista=l.rendon 200 cache=MISS t=188ms
-2026-12-01T09:14:20 INFO  GET /solicitudes/SOL-26-003989 agencia=AG-07 analista=p.vargas 200 cache=HIT t=3ms
-2026-12-01T09:41:07 INFO  GET /solicitudes/SOL-26-003921 agencia=AG-07 analista=p.vargas 404 cache=MISS t=176ms
-2026-12-01T10:02:12 INFO  GET /solicitudes/SOL-26-003921 agencia=AG-21 analista=s.mora 200 cache=MISS t=181ms
+07:00:02 INFO   reembolsos v1.9.4 en servicio: 4 pods, pool de 15 conexiones por pod; base de 8 vCPU que admite 100 conexiones
+07:00:03 INFO   flujo de radicación: busca la factura repetida, valida plazo y cobertura, liquida, guarda, envía la transferencia al banco y confirma
+07:00:03 INFO   la Idempotency-Key hacia el banco se genera en cada intento de envío
+08:00:05 METRIC radicaciones_s=0.5 p95_ms=850 errores=0.0%
+08:00:05 METRIC db.cpu=22% db.conexiones=12/100 db.lecturas_logicas_s=2.1M banco.p50_ms=690 banco.errores=1.9%
+08:30:00 INFO   comunicaciones envía el correo «radica tus facturas pendientes» a 310.000 asegurados
+09:00:05 METRIC radicaciones_s=1.6 p95_ms=2900 errores=0.4%
+09:00:05 METRIC db.cpu=71% db.conexiones=39/100 db.lecturas_logicas_s=6.8M banco.p50_ms=700
+09:12:40 WARN   consulta lenta 1840 ms: factura repetida WHERE LOWER(cufe) = LOWER(:cufe) filas_leidas=4180212
+09:30:00 INFO   la app publica la versión 5.2: envía en paralelo las facturas que el asegurado carga juntas
+10:00:05 METRIC radicaciones_s=2.9 p95_ms=8400 errores=7.8%
+10:00:05 METRIC db.cpu=99% db.cola_cpu=31 db.conexiones=60/100 pool.espera_conexion_p95_ms=2600
+10:06:31 ERROR  radicación asegurado=R-88412 consulta cancelada a los 10000 ms (factura repetida); transacción revertida
+10:15:00 INFO   operación escala el servicio de 4 a 10 pods
+10:40:12 INFO   dba crea el índice idx_reembolso_cufe sobre reembolsos(cufe)
+11:00:05 METRIC radicaciones_s=3.4 p95_ms=11800 errores=21.3%
+11:00:05 METRIC pods=10 cpu_pod=9% heap=47% db.cpu=100% db.cola_cpu=74 db.conexiones=100/100 conexiones_rechazadas=2210
+11:05:47 WARN   consulta lenta 2950 ms: factura repetida WHERE LOWER(cufe) = LOWER(:cufe) filas_leidas=4183390 plan=TABLE ACCESS FULL
+11:20:00 INFO   operación solicita subir la base de 8 a 16 vCPU (queda aplicado a las 13:00)
+11:31:02 WARN   app gc pausa=160ms heap=51%
+11:42:18 ERROR  radicación asegurado=R-90127 consulta cancelada a los 10000 ms después de enviar la transferencia al banco; transacción revertida
+11:42:25 INFO   la app reintenta la radicación de R-90127 (mismo Idempotency-Key)
+12:00:05 METRIC banco.p50_ms=710 banco.p99_ms=5800 banco.errores=2.0% banco.429=0.0%
+12:00:05 METRIC radicaciones_s=3.1 p95_ms=12400 errores=24.6% reintentos_app_s=1.2
+12:30:05 METRIC liquidacion.p95_ms=6 deducible.filas_leidas_p95=1
+13:00:00 INFO   base escalada a 16 vCPU
+13:00:05 METRIC radicaciones_s=3.7 p95_ms=7900 errores=11.2% db.cpu=96% db.cola_cpu=22
+13:30:05 METRIC radicaciones_s=3.9 p95_ms=9600 errores=16.4% db.cpu=100% reintentos_app_s=1.5
+13:45:10 WARN   app gc pausa=150ms heap=49%
+14:00:05 METRIC banco.p50_ms=700 banco.p99_ms=5900 banco.errores=2.1% banco.429=0.0%
+14:30:00 INFO   operación desactiva la radicación en la app
+15:00:05 METRIC radicaciones_s=0.1 p95_ms=640 errores=0.0% db.cpu=7%
+15:00:05 METRIC db.conexiones=6/100 db.lecturas_logicas_s=0.4M
+16:20:44 WARN   consulta lenta 1210 ms: factura repetida WHERE LOWER(cufe) = LOWER(:cufe) filas_leidas=4186004
+2026-10-02 07:00:00 INFO   se reactiva la radicación; la app envía 9.412 radicaciones pendientes (mismo Idempotency-Key)
+2026-10-02 08:10:00 ERROR  conciliación bancaria: 37 reembolsos con dos transferencias exitosas
+2026-10-02 08:10:00 INFO   en los 37 casos el primer intento envió la transferencia y la transacción se revirtió; el reintento la envió de nuevo con otra Idempotency-Key
+2026-10-02 08:12:00 INFO   el 1 de octubre el banco respondió 503 o no respondió a 212 envíos; 31 de esas transferencias sí quedaron creadas
+2026-10-02 09:00:05 METRIC radicaciones_s=2.2 p95_ms=6100 errores=4.9% db.cpu=88%
+2026-10-02 09:30:00 INFO   la tabla reembolsos crece cerca de 1,6 millones de filas por año; el 18 % de los CUFE está guardado en mayúsculas
 ```
 
-**Canal #incidentes-credito (extracto)**
+### 4.2 Contrato de API o sistema bajo prueba
 
-> **09:16 · p.vargas (AG-07):** me abrió la solicitud de una asociada que no es de mi agencia, puse mal un número y me salió con nombre y todo 😳
-> **09:58 · soporte-n1:** dos agencias más reportan lo mismo. ¿Será el front nuevo? Cambió todo el formulario hoy.
-> **10:20 · dba-turno:** el failover de las 8:05 dejó la réplica de lectura atrasada; puede que estén leyendo datos viejos.
-> **10:31 · s.mora (AG-21):** la solicitud SOL-26-003904 venció ayer a medianoche y me sigue saliendo VIGENTE.
-> **10:52 · sre-turno:** el POST está lento y el heap va en 93 %. Propongo subir a 8 instancias.
-> **11:02 · lider-tecnico:** apagamos `consulta-cache` en caliente, sin desplegar.
-> **11:10 · soporte-n1:** desde las 11:03 no hay reportes nuevos de solicitudes ajenas.
-> **11:25 · lider-tecnico:** igual hacemos rollback de web-radicacion a 5.0.4 por si acaso. Sin cambios en métricas.
-> **12:30 · dba-turno:** confirmo: la réplica se puso al día a las 08:09.
-> **14:00 · seguridad:** 19 solicitudes vistas por analistas de otra agencia entre 07:12 y 11:02. Se notificará según la Ley 1581.
-> **15:40 · gerente-producto:** necesitamos la caché de vuelta antes del cierre de mes. Sin ella el GET incumple los 150 ms acordados.
+Servicio a construir (autenticación simulada: cada petición trae el encabezado X-Usuario con rol y código, por ejemplo asegurado:R-201, auditor:AM-07 u operaciones:OP-02):
 
-## Anexo E · Extensión: seguro de desempleo opcional
+- POST /reembolsos. Cuerpo: asegurado, cufe, nit_prestador, cups, cantidad, diagnostico (CIE-10), fecha_servicio, fecha_factura, valor_pagado. Encabezado Idempotency-Key. Respuesta: reembolso, decision (aprobado, negado o en_revision), motivo, valor_reconocido, deducible_aplicado, coaseguro, valor_a_pagar y estado. Solo el asegurado, para sí mismo.
+- GET /reembolsos/{reembolso}. Datos del reembolso, de la liquidación y del pago. El asegurado dueño, los auditores médicos y operaciones.
+- POST /reembolsos/{reembolso}/revision. Cuerpo: decision (aprobar o negar), valor_reconocido (no mayor al valor pagado) y motivo. Resuelve un reembolso en_revision; si se aprueba, se liquida y se paga. Solo los auditores médicos.
 
-- El asociado puede **elegir** el seguro de desempleo al radicar.
-- Tasa: **1,20 por mil mensual** sobre el monto.
-- Solo para asociados con contrato **INDEFINIDO**; con contrato FIJO se rechaza.
-- Se suma a la cuota total y, por lo tanto, **cuenta para el compromiso**.
+La app espera la respuesta 5 s; si no la recibe, guarda la radicación y la reenvía con el mismo Idempotency-Key cada vez que el asegurado la abre, hasta 7 días después. Cuando el asegurado carga varias facturas juntas, la app las envía en paralelo.
 
-## Anexo F · Plantilla de ADR (un archivo por decisión en `docs/adr/`)
+Banco Cordillera, API de pagos (sistema externo; simúlalo):
+
+- POST /pagos/v2/transferencias {referencia_cliente, cuenta_destino, tipo_cuenta, documento_titular, valor}, encabezado opcional Idempotency-Key → 202 {id_transferencia, estado: en_proceso} | 422 {motivo: referencia_repetida | datos_invalidos}. La referencia_cliente tiene máximo 20 caracteres alfanuméricos sin guiones. El banco rechaza una referencia repetida y recuerda la Idempotency-Key solo durante las 24 horas siguientes al primer envío.
+- GET /pagos/v2/transferencias?referencia_cliente={referencia} → 200 [transferencias de cualquier fecha con estado en_proceso, exitosa o rechazada y motivo cuenta_inexistente | titular_no_coincide | cuenta_embargada] (lista vacía si no hay).
+- Las transferencias recibidas después de las 15:00 o en día no hábil se procesan el siguiente día hábil; una transferencia puede quedar en_proceso hasta 3 días hábiles.
+- Mantenimiento los domingos de 02:00 a 04:00: responde 503 a todo.
+- Comportamiento medido: p50 700 ms, p99 6 s; cerca del 2 % de las llamadas responde 503 o no responde en 15 s, y en parte de esos casos la transferencia sí quedó creada. Admite como máximo 5 peticiones por segundo por cliente, sumando todas las operaciones; por encima responde 429.
+
+### 4.3 Glosario del dominio
+
+- Reembolso: devolución al asegurado de lo que pagó a un prestador fuera de la red de la compañía.
+- CUFE: código único de la factura electrónica, 96 caracteres hexadecimales. La app lo lee del código QR en minúsculas; cuando el asegurado lo digita suele quedar en mayúsculas. Dos CUFE iguales sin distinguir mayúsculas son la misma factura, y una factura se reembolsa una sola vez: el segundo intento se rechaza sin registrarlo e indica el reembolso existente.
+- Plazo de radicación: 90 días calendario contados desde la fecha de servicio. Fuera de ese plazo el reembolso se niega.
+- Vigencia: se cubre el servicio cuya fecha está dentro de la vigencia del asegurado (inicio y fin incluidos) o de la vigencia inmediatamente anterior si la póliza se renovó sin interrupción, aunque hoy la póliza esté vencida.
+- Coberturas por plan: esencial cubre consulta_especialista, laboratorio e imagenologia; plus cubre además terapia. Un servicio no cubierto por el plan se niega.
+- Valor reconocido: el menor entre el valor pagado y la tarifa_unidad del tarifario multiplicada por la cantidad. Si el CUPS no está en el tarifario, el reembolso queda en_revision y el auditor médico fija el valor reconocido.
+- Deducible: valor anual que asume el asegurado antes del coaseguro, por año de vigencia: esencial 400.000 y plus 200.000. Se aplica al valor reconocido hasta agotar el saldo (deducible anual menos deducible consumido) del año de vigencia en que cae la fecha de servicio, y lo aplicado se suma a ese consumido, que nunca supera el deducible anual.
+- Coaseguro: porcentaje que asume el asegurado sobre el valor reconocido menos el deducible aplicado: esencial 20 %, plus 10 %.
+- Valor a pagar: valor reconocido menos deducible aplicado menos coaseguro. Cada valor se redondea al peso más cercano. Si el valor a pagar es cero, el reembolso queda cerrado_sin_pago.
+- Estados: negado, en_revision, cerrado_sin_pago, pago_en_proceso, pagado, pago_rechazado.
+- Auditor médico: médico de la compañía que revisa los reembolsos y su soporte clínico. CUPS: código del procedimiento. CIE-10: código del diagnóstico.
+
+
+## 5. Lo que debes resolver
+
+### 5.1 Parte 1: Servicio y modelo de datos (30 min)
+
+Construir desde cero el servicio con los 3 endpoints y las 3 entidades descritos, con sus reglas de negocio y pruebas unitarias.
+
+Las entidades son Asegurado, Tarifa y Reembolso; carga los datos de 4.1. La radicación valida factura repetida, plazo, vigencia y cobertura del plan, y liquida valor reconocido, deducible, coaseguro y valor a pagar. Las pruebas unitarias reproducen los 8 reembolsos de 4.1 en el orden de la tabla, como si se radicaran en su fecha_radicacion, y los rechazos (entre ellos, el CUFE de RE-7103 radicado otra vez en mayúsculas). Aquí el reembolso aprobado puede quedar sin pagar.
+
+Entregables de esta parte: código del servicio, pruebas unitarias, README.md.
+
+### 5.2 Parte 2: Integración resiliente y seguridad (25 min)
+
+Integrar el servicio con el sistema externo descrito (que puede fallar o responder lento), garantizar idempotencia, proteger los datos sensibles y agregar una prueba de contrato.
+
+Al aprobar un reembolso con valor a pagar, el servicio envía la transferencia al Banco Cordillera y la concilia hasta su estado final. Los reenvíos de la app y las radicaciones simultáneas del mismo asegurado no deben duplicar pagos ni aplicar el deducible de más. Protege el diagnóstico, el documento y la cuenta según la sección 6 y aplica el acceso de 4.2. Agrega una prueba de contrato del consumo de la API de pagos.
+
+Entregables de esta parte: código de la integración, prueba de contrato.
+
+### 5.3 Parte 3: Diagnóstico, riesgos y extensión (20 min)
+
+Analizar el incidente descrito con sus logs y métricas, llegar a la causa raíz y reflejar la prevención en tu solución; registrar los riesgos técnicos, medir el endpoint más exigido y dejar una guía para que un desarrollador junior extienda el servicio.
+
+Con los registros del 1 de octubre (4.1), llega a la causa raíz, documenta las hipótesis descartadas y muestra cómo tu servicio lo previene. Mide el endpoint más exigido con los volúmenes de la sección 6. En GUIA-EXTENSION.md explica a un desarrollador recién vinculado cómo agregar GET /asegurados/{asegurado}/reembolsos, la lista paginada de los reembolsos de un asegurado.
+
+Entregables de esta parte: INCIDENTE.md, RIESGOS.md, GUIA-EXTENSION.md.
+
+
+## 6. Requisitos no funcionales y restricciones
+
+- POST /reembolsos y POST de revisión: p95 de 3 s. GET: p95 de 300 ms.
+- Volumen: día normal, 4.000 radicaciones con pico de 0,6 por segundo. En diciembre, cuando los asegurados radican para su declaración de renta, se proyecta un pico de 6 radicaciones por segundo durante 3 horas. El histórico tiene 4,2 millones de reembolsos.
+- Un reembolso se paga como máximo una vez. Un pago duplicado casi nunca se recupera.
+- El deducible aplicado de un año de vigencia nunca supera el deducible anual y cada peso se aplica una sola vez.
+- Datos sensibles (Ley 1581 de 2012; Resolución 1995 de 1999): el diagnóstico solo lo ven el auditor médico y el asegurado dueño; operaciones ve el reembolso sin diagnóstico, con el documento y la cuenta enmascarados (últimos 4 dígitos). Ni el diagnóstico, ni el documento completo, ni la cuenta aparecen en los registros.
+- Si el banco no está disponible, el reembolso se decide igual y queda en pago_en_proceso.
+
+## 7. Verificación y calidad
+
+Tu entrega debe incluir pruebas automatizadas que se ejecuten con un solo comando documentado en el README, y al menos una verificación no funcional: una prueba de carga ligera o un presupuesto de rendimiento medido sobre el endpoint más exigido. Indica en DECISIONES.md qué probaste, qué no y por qué.
+
+## 8. Registro de decisiones
+
+DECISIONES.md es obligatorio y se evalúa tanto como la solución. Registra cada decisión que tomes, no solo las grandes: tecnología, arquitectura, patrones, diseño, datos, seguridad, rendimiento, pruebas y lo que decidiste no hacer. Para cada una explica qué alternativas consideraste y por qué elegiste la tuya en este contexto. En la sustentación tendrás que defender cada decisión registrada.
 
 ```markdown
-# ADR-NNN: <decisión en una frase>
+# Registro de decisiones — DS-BE-20261119-a8nv
+Inicio: <hora> · Fin de la Parte 1: <hora> · Fin: <hora>
 
-Estado: aceptada | reemplazada por ADR-MMM
-Fecha y hora: <AAAA-MM-DD HH:MM>
-Etiquetas: stack · arquitectura · datos · seguridad · rendimiento · pruebas · operación · alcance
+## Supuestos
+| # | Supuesto | Por qué lo asumí | Qué cambiaría si es falso |
+|---|---|---|---|
 
-## Problema
-<Qué fuerza a decidir. Cita el ticket, la regla o el anexo.>
+## Decisiones
+### D-01 <Título corto>
+- **Tema:** stack | arquitectura | patrón | diseño | datos | seguridad | rendimiento | pruebas | operación | proceso | otro
+- **Contexto:** qué problema o restricción obliga a decidir.
+- **Alternativas consideradas:** al menos dos, con pros y contras en este contexto.
+- **Decisión:** qué elegí.
+- **Por qué:** la razón determinante, con datos del enunciado si aplica.
+- **Consecuencias y trade-offs:** qué gano, qué sacrifico, qué deuda acepto.
+- **Dónde se ve:** archivo, componente, commit o artefacto.
 
-## Opciones
-| Opción | A favor | En contra |
-|---|---|---|
-| 1. … | … | … |
-| 2. … | … | … |
+(Una entrada por cada decisión: no solo las grandes. Incluye lo que decidiste no hacer.)
 
-## Decisión
-<La opción elegida y el argumento que la define en este contexto.>
+## Lo que dejé fuera y por qué
 
-## Qué acepto a cambio
-<Deuda, riesgo o costo que asumo.>
-
-## Evidencia
-<Archivo, prueba, commit o medición donde se ve.>
+## Si tuviera más tiempo
 ```
 
-Incluye ADR también para **supuestos** (etiqueta `alcance`) y para **lo que decidiste no hacer**.
+## 9. Uso de IA
 
-## Anexo G · Glosario
+Puedes usar asistentes de IA durante la prueba. No necesitas entregar tus conversaciones con la IA.
+Ten presente que la evaluación no termina con la entrega. En una sustentación de 30 minutos, sin asistencia de IA, tendrás que:
+- explicar tu solución de memoria y recorrerla sin ayuda;
+- defender cada decisión de DECISIONES.md y las alternativas que descartaste;
+- adaptar tu solución en vivo a un cambio que se te planteará;
+- responder por cualquier parte de lo que entregaste.
 
-- **Libranza:** crédito cuya cuota se descuenta de la nómina del asociado por autorización suya a la pagadora.
-- **Pagadora:** empresa empleadora con convenio de descuento con la cooperativa.
-- **Segmento de riesgo:** calificación de la pagadora (A, B, C) que define la tasa.
-- **Tasa mensual vencida (MV):** interés que se liquida al final de cada mes sobre el saldo.
-- **Sistema francés:** amortización con cuota fija de capital e intereses.
-- **Compromiso:** proporción del salario neto que ya está comprometida en descuentos, incluida la nueva cuota.
-- **Preaprobación:** oferta de crédito con vigencia limitada que el analista entrega al asociado.
-- **Asociado:** persona afiliada a la cooperativa. Su identificación, contacto y salario son datos personales (Ley 1581 de 2012).
+Lo que no puedas explicar o defender en la sustentación no cuenta como evidencia, aunque esté en la entrega. Usa la IA como apoyo, pero toma tú cada decisión y asegúrate de entender todo lo que entregas.
+
+## 10. Criterio de completitud
+
+Tu prueba está completa cuando se cumple todo lo siguiente:
+- Parte 1: Los 3 endpoints responden según las reglas de negocio y sus pruebas unitarias pasan con un solo comando.
+- Parte 2: La integración maneja fallas y reintentos sin duplicar operaciones, los datos sensibles están protegidos y la prueba de contrato pasa.
+- Parte 3: INCIDENTE.md tiene causa raíz con evidencia, RIESGOS.md tiene probabilidad, impacto y mitigación, y GUIA-EXTENSION.md permite agregar un endpoint sin ayuda.
+- DECISIONES.md registra cada decisión con sus alternativas y las tres horas.
+
+Una parte incompleta se evalúa por lo que muestra; lo que no alcanzaste a hacer se explorará en la sustentación.
+
+## 11. Entrega
+
+Entrega un repositorio Git con commits pequeños y descriptivos (la historia de commits se revisa) y un README con los comandos para instalar, ejecutar y probar.
+
+Archivos obligatorios:
+- `README.md`
+- `DECISIONES.md`
+- `INCIDENTE.md`
+- `RIESGOS.md`
+- `GUIA-EXTENSION.md`

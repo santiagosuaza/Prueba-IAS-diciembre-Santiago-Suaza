@@ -1,316 +1,388 @@
-# Plan: radicación de libranza (CRED-201 y CRED-203; CRED-202 recortada, solo back-end)
+# Plan: servicio de reembolsos (DS-BE-20261119-a8nv)
 
-> Base: `docs/ANALISIS.md` (RF, RN y supuestos S-xx). Criterios obligatorios: `docs/CRITERIOS-REVISION.md`. Stack: ADR-003 (Gradle, WebFlux, R2DBC, MySQL 8.4, Flyway por JDBC).
-> Ventana: **08:45 a 10:45** (120 min). Planificación de 08:45 a 09:00. Rutas `src/...` relativas a `prueba/`.
-
----
+Inicio 19:37 y límite 21:37 (120 min del enunciado). El plan queda listo hacia las 19:50, así que quedan **~107 min: ~85 de desarrollo y pruebas y ~20 de documentación y entrega**.
+Prioridad del enunciado: Parte 1 → Parte 2 → Parte 3. Lo opcional va marcado **(si sobra tiempo)**.
 
 ## 1. Diseño
 
-### 1.1 Modelo de dominio (`domain/model`, solo `java.*`, sin setters)
-Fecha de negocio = `LocalDate` en America/Bogota. Instantes = `Instant`. Dinero = pesos enteros (`long`), calculados con `BigDecimal` y redondeados de forma explícita (ADR-009).
+### 1.1 Agregados
+| Agregado | Contenido | Por qué es un agregado |
+|---|---|---|
+| `asegurado` | Asegurado, Plan, Vigencia, PeriodoVigencia, Documento, Cuenta | Es el dueño del **saldo de deducible**: la frontera de consistencia que hay que bloquear |
+| `tarifa` | Tarifa, TipoServicio | Catálogo de solo lectura |
+| `reembolso` | Reembolso, Cufe, Diagnostico, Liquidacion, Pago, reglas de radicación | Ciclo de vida de la solicitud y del pago |
+| `pago` | Transferencia, TransferenciaConsultada, ResultadoEnvio, gateway del banco | Puerto hacia el sistema externo (sin tabla propia) |
+| `usuario` | Usuario, Rol | Identidad simulada de `X-Usuario` y reglas de acceso |
 
-| Tipo | Clase | Responsabilidad y métodos de negocio | RN | Invariantes / excepción |
-|---|---|---|---|---|
-| enum | `Segmento` (A, B, C) | `siguiente()`: A → B, B → C; C lanza la excepción | RN-04 | C.siguiente() → `ReglaNegocioException(SEGMENTO_NO_FINANCIABLE)` |
-| record | `Pagadora(id, nombre, segmento, convenioVigente)` | `exigirConvenioVigente()`; `segmentoAplicable(mesesAntiguedad, antiguedadMinima)`: devuelve su segmento o `segmento.siguiente()` si los meses son menos que el mínimo | RN-01, RN-03, RN-04 | Sin convenio → `ReglaNegocioException(PAGADORA_SIN_CONVENIO)` |
-| enum | `TipoDocumento` (CC, CE, PA), `TipoContrato` (INDEFINIDO, FIJO), `EstadoSolicitud` (VIGENTE, VENCIDA), `Advertencia` (COMPROMISO_ALTO), `CodigoRechazo` (CAPACIDAD_INSUFICIENTE, SEGMENTO_NO_FINANCIABLE, PAGADORA_SIN_CONVENIO), `TipoSeguro` (VIDA_DEUDOR) | Catálogos cerrados del contrato | — | — |
-| record | `DocumentoIdentidad(tipo, numero)` | `enmascarado()`: X en todos los caracteres menos los 4 últimos | RN-13 | `requireNonNull`; número no vacío |
-| record | `Contacto(celular, correo)` | `celularEnmascarado()`: `Optional<String>`, porque en la semilla viene `null` | RN-13 | Ambos anulables (S-11) |
-| record | `DatosLaborales(pagadoraId, fechaIngreso, tipoContrato, salarioNeto, descuentosVigentes)` | `mesesCompletosAl(LocalDate fecha)` = `Period.between(...).toTotalMonths()` | RN-03 | salario > 0, descuentos ≥ 0, ingreso no posterior a la fecha |
-| record | `AsociadoId(String valor)` | `de(long numero)` → `ASO-%04d`; valida el patrón `ASO-\d{4,}` | RN-14 | Formato inválido → `IllegalArgumentException` (no llega del cliente) |
-| record | `SolicitudId(String valor)` | `de(LocalDate fecha, long numero)` → `SOL-%02d-%06d` (año a 2 dígitos) | RN-14 | ídem |
-| clase final | `Asociado` (id, documento, nombres, contacto, datosLaborales) | `nuevo(...)`; `actualizarCon(DatosLaborales, Contacto)` devuelve una copia (identidad y nombres se conservan) | RN-12 | `requireNonNull` en todo menos el contacto |
-| record | `Analista(usuario, agencia)` | Identidad tomada del token | RN-11 | No vacíos |
-| record | `ParametrosLibranza(montoMinimo, montoMaximo, plazoMinimo, plazoMaximo, Map<Segmento,BigDecimal> tasas, antiguedadMinimaMeses, seguroVidaPorMil, limiteLegal, umbralAlerta, vigenciaDias, ZoneId zona)` | `validarMontoYPlazo(monto, plazo)`; `tasaPara(Segmento)` | RN-02 | Fuera de rango → `DatoInvalidoException("monto" \| "plazo_meses", motivo)` |
-| clase final | `CuotaFrancesa` | `calcular(long monto, BigDecimal tasa, int plazo)`: fórmula del enunciado en `BigDecimal.pow(n)` exacto, división con `DECIMAL128` y redondeo final con `setScale(0, HALF_UP)` | RN-05 | — |
-| record | `Seguro(TipoSeguro tipo, long valor)` | — | RN-06 | valor ≥ 0 |
-| interfaz | `ReglaSeguro` (**Strategy**) | `Optional<Seguro> aplicar(SolicitudCredito)` | RN-06 | — |
-| clase | `SeguroVidaDeudor implements ReglaSeguro` | Siempre aplica: `monto × porMil / 1000`, `HALF_UP` a entero | RN-06 | — |
-| record | `SolicitudCredito(DatosLaborales datos, long monto, int plazo, LocalDate fecha)` | Entrada del cálculo | — | `requireNonNull` |
-| record | `Compromiso(long comprometido, long salario)` | `valor()`: `BigDecimal` a 4 decimales, `HALF_UP`; `supera(BigDecimal limite)`: comparación exacta `comprometido > salario × limite` | RN-08, RN-09 | salario > 0 |
-| record | `Oferta(segmento, tasa, cuotaCapitalInteres, List<Seguro> seguros, cuotaTotal, totalAPagar, compromiso, List<Advertencia> advertencias)` | `cuotaTotal = cuota + Σ seguros`; `totalAPagar = cuotaTotal × plazo` | RN-07 | Listas inmutables (`List.copyOf`) |
-| clase final | `SimuladorLibranza` (servicio de dominio puro; recibe `ParametrosLibranza` y `List<ReglaSeguro>`) | `simular(SolicitudCredito, Pagadora)`: valida monto y plazo, exige convenio, obtiene el segmento, calcula la cuota, los seguros y el compromiso, y aplica `exigirCapacidad` y las advertencias (métodos privados ≤ 30 líneas) | RN-01 a RN-09, RN-16 | Compromiso > límite → `ReglaNegocioException(CAPACIDAD_INSUFICIENTE)`; > umbral → `COMPROMISO_ALTO` |
-| clase final | `Solicitud` (raíz: id, asociado, analista, monto, plazo, oferta, radicada `Instant`, vence `LocalDate`) | `radicar(id, asociado, analista, monto, plazo, oferta, Instant ahora, ZoneId zona, int vigenciaDias)` calcula `vence = fecha(ahora, Bogotá) + 10`; `estadoAl(LocalDate hoy)` → VENCIDA si `hoy.isAfter(vence)`; `esVisiblePara(Analista)` → misma agencia | RN-10, RN-11 | `requireNonNull` |
+### 1.2 Modelo de dominio rico (solo `java.*`, sin setters, invariantes en la fábrica)
+**`Plan`** es un enum con datos y sin `switch`: `ESENCIAL(400000, 20 %, {CONSULTA_ESPECIALISTA, LABORATORIO, IMAGENOLOGIA})` y `PLUS(200000, 10 %, + TERAPIA)`.
+- `cubre(TipoServicio)` → RN-04.
+- `deducibleAnual()` y `porcentajeCoaseguro()`.
 
-Por qué hay Strategy solo en los seguros: el Anexo E anuncia otro seguro con reglas propias. Con `ReglaSeguro`, agregarlo es crear una clase y registrarla, sin tocar `SimuladorLibranza` (Open/Closed). El salto de segmento no necesita Strategy: es un enum de tres valores.
+**`Vigencia(inicio, fin)`** (record):
+- `contiene(fecha)` incluye los dos extremos.
+- `anterior()` devuelve `[inicio−1 año, inicio−1 día]`.
+- Invariante: inicio ≤ fin, si no lanza `IllegalArgumentException`.
 
-### 1.2 Excepciones de negocio (`domain/exception`) y códigos HTTP (sección 7 de los criterios)
-| Excepción | Cuándo | HTTP | Cuerpo `ProblemDetail` |
+**`PeriodoVigencia`**: enum `ACTUAL` / `ANTERIOR`.
+
+**`Documento(tipo, numero)`** y **`Cuenta(tipo, numero)`** (records):
+- `enmascarado()` devuelve `"******" + últimos 4`.
+- `toString()` enmascarado, para que nunca lleguen a los logs completos.
+
+**`Asegurado`** (codigo, documento, nombre, poliza, plan, vigencia, estado, deducibleConsumido, `Optional` deducibleConsumidoAnterior, cuenta):
+
+| Método | Regla | Qué hace |
+|---|---|---|
+| `periodoDe(fechaServicio): Optional<PeriodoVigencia>` | RN-03 | ACTUAL si la fecha cae en la vigencia; ANTERIOR si hay renovación y cae en `vigencia.anterior()`; vacío si no cae en ninguna |
+| `saldoDeducible(periodo)` | RN-07 | anual − consumido del período |
+| `liquidar(periodo, valorReconocido): LiquidacionAsegurado` | RN-07, RN-08, RN-09 | Devuelve la `Liquidacion` y una **copia** del asegurado con el consumido sumado. Si el consumido superara el anual, lanza `ReglaNegocioException("DEDUCIBLE_EXCEDIDO")` (última defensa) |
+| `cubre(tipoServicio)` | RN-04 | Delega en el plan |
+
+**`Tarifa(cups, descripcion, tipoServicio, tarifaUnidad)`**:
+- `valorMaximo(cantidad) = tarifaUnidad × cantidad`.
+- Invariante: tarifa > 0.
+
+**`Liquidacion`** (record: valorReconocido, deducibleAplicado, coaseguro, valorAPagar):
+- Fábrica `calcular(reconocido, saldo, porcentaje)`: deducible = min(reconocido, saldo); coaseguro = HALF_UP((reconocido − deducible) × %); a pagar = reconocido − deducible − coaseguro.
+- `requierePago()` devuelve true si a pagar > 0.
+- `cero()` crea la liquidación de un negado.
+- Invariante: ningún valor es negativo.
+
+**`Cufe`** (record):
+- La fábrica valida hexadecimal de 16 a 96 caracteres y lo **normaliza a minúsculas** (RN-01).
+- `toString` muestra solo los primeros 8 caracteres.
+
+**`Diagnostico`** (record, CIE-10): `toString()` → `"***"` (RNF-05).
+
+**`Dictamen`** (record: decision, motivo): resultado de una regla de radicación.
+
+**Reglas de radicación como Strategy** (`domain/model/reembolso/reglas`): interfaz `ReglaRadicacion { Optional<Dictamen> evaluar(ContextoRadicacion ctx); }`. `ContextoRadicacion` lleva la solicitud, el asegurado, `Optional<Tarifa>` y la fecha de radicación. Implementaciones, en orden:
+
+| Regla | RN | Resultado |
+|---|---|---|
+| `ReglaPlazo` | RN-02 | `ChronoUnit.DAYS.between(servicio, radicacion) > 90` → negado / `fuera_de_plazo` |
+| `ReglaVigencia` | RN-03 | `periodoDe` vacío → negado / `fuera_de_vigencia` |
+| `ReglaTarifa` | RN-05 | tarifa vacía → en_revision / `cups_sin_tarifa` |
+| `ReglaCoberturaPlan` | RN-04 | `!cubre` → negado / `servicio_no_cubierto` |
+
+`EvaluadorRadicacion` (clase de dominio, `List<ReglaRadicacion>` inmutable) aplica las reglas en orden y devuelve el **primer** dictamen, o `Optional.empty()` si el reembolso es aprobable. Cada regla tiene complejidad 1 o 2. Agregar una regla es agregar una clase.
+
+**`Reembolso`**, agregado raíz. Campos: id Long (null antes de insertar), asegurado, idempotencyKey, cufe, nitPrestador, cups, cantidad, diagnostico, fechaServicio, fechaFactura, fechaRadicacion, valorPagado, decision, motivo, liquidacion (`Optional`), estado, pago (`Pago`: enviado bool, idTransferencia, motivoRechazo) y version.
+
+| Método | Regla | Resultado o excepción |
+|---|---|---|
+| `static radicar(SolicitudRadicacion, fechaRadicacion)` | — | Reembolso nuevo, sin decisión. `Objects.requireNonNull` en cada campo; `cantidad > 0` y `valorPagado > 0`, si no `ReglaNegocioException` |
+| `aprobar(Liquidacion)` | RN-09, RN-10 | decision `aprobado`, motivo `cubierto`, estado `pago_en_proceso` o `cerrado_sin_pago` |
+| `negar(motivo)` | RN-02, RN-03, RN-04 | `negado`, `Liquidacion.cero()` |
+| `enviarARevision(motivo)` | RN-05 | `en_revision`, sin liquidación |
+| `aplicarDictamen(Dictamen)` | — | Delega en `negar` o `enviarARevision` |
+| `resolverRevision(ResolucionRevision, Function<BigDecimal, Liquidacion> liquidador)` | RN-13 | Si estado ≠ `en_revision`: `ConflictoException("REEMBOLSO_NO_EN_REVISION")`. Aprobar con valor nulo o mayor que valorPagado: `ReglaNegocioException("VALOR_RECONOCIDO_INVALIDO")`. Aprobar llama a `aprobar(liquidador.apply(valor))` (el motivo es el texto del auditor); negar llama a `negar(motivo)` |
+| `marcarEnviado(idTransferencia)` | RN-15 | Solo si `pago_en_proceso`; si no, `ConflictoException` |
+| `conciliar(TransferenciaConsultada)` | RN-17 | `exitosa` → `pagado`; `rechazada` → `pago_rechazado` + motivo; `en_proceso` → sin cambio |
+| `rechazarPago(motivo)` | S-13 | `pago_rechazado` |
+| `referenciaCliente()` | RN-15 | `"RE" + id` (≤ 20, alfanumérica) |
+| `codigo()` | — | `"RE-" + id` |
+| `perteneceA(codigoAsegurado)` | RN-11 | — |
+| `esMismaFactura(Cufe)` | RN-14 | Compara el CUFE de la solicitud con el guardado |
+
+El estado solo cambia con estos métodos, que devuelven una copia nueva (record con *withers* privados).
+
+**`Usuario(Rol, codigo)`**:
+
+| Método | Regla | Excepción si falla |
+|---|---|---|
+| `exigirAseguradoPropio(codigoAsegurado)` | RN-11 | `AccesoDenegadoException` |
+| `exigirAuditor()` | RN-11 | `AccesoDenegadoException` |
+| `exigirPuedeConsultar(reembolso)` | RN-11 | Rol desconocido: `AccesoDenegadoException`. Asegurado no dueño: `NoEncontradoException` (S-09) |
+| `puedeVerDiagnostico(reembolso)` | RN-12 | — (auditor, o asegurado dueño) |
+
+La fábrica `Usuario.desdeEncabezado(String)` lanza `NoAutenticadoException` si el valor es nulo, mal formado o con un rol desconocido.
+
+### 1.3 Excepciones de negocio (`domain/exception`)
+| Excepción | Código de negocio | HTTP | Cuándo |
 |---|---|---|---|
-| `NegocioException` (abstracta) | Base | — | — |
-| `DatoInvalidoException(campo, motivo)` | RN-02 (rangos del Anexo A validados en el dominio a partir de la configuración) | 400 | `errores: [{campo, motivo}]` |
-| `ReglaNegocioException(CodigoRechazo codigo, String detalle)` | RN-01, RN-04, RN-08 | 422 | `codigo`, `detalle` |
-| `NoEncontradoException` | GET con un id inexistente, de otra agencia o mal formado | 404 | `detail: "Solicitud no encontrada"` (idéntico en los tres casos) |
-| (técnicas, en el handler) `WebExchangeBindException`, `ServerWebInputException` | Bean Validation / JSON malformado | 400 | `errores: [{campo, motivo}]` con el campo en snake_case |
-| `DuplicateKeyException` | Dos altas simultáneas del mismo documento (UNIQUE) | 409 | `detail: "La solicitud entró en conflicto, reintente"` |
-| `Exception` | Inesperado | 500 | `detail: "Error interno"` (stacktrace solo en el log, nivel ERROR) |
-| Spring Security | Sin token o token inválido / rol ≠ ANALISTA | 401 / 403 | Por defecto (S-18) |
+| `NegocioException` (base abstracta, `codigo()`) | — | — | — |
+| `NoEncontradoException` | `ASEGURADO_NO_ENCONTRADO`, `REEMBOLSO_NO_ENCONTRADO` | 404 | Asegurado o reembolso inexistente, o reembolso ajeno |
+| `ReglaNegocioException` | `VALOR_RECONOCIDO_INVALIDO`, `DEDUCIBLE_EXCEDIDO` | 422 | Regla violada (las negaciones **no** son excepción: son una decisión 201) |
+| `ConflictoException` | `IDEMPOTENCY_KEY_REUTILIZADA`, `REEMBOLSO_NO_EN_REVISION` | 409 | Estado o clave en conflicto |
+| `FacturaRepetidaException extends ConflictoException` | `FACTURA_REPETIDA` + `reembolsoExistente` | 409 | RN-01; el ProblemDetail lleva `reembolso_existente` |
+| `NoAutenticadoException` | `NO_AUTENTICADO` | 401 | Sin `X-Usuario` o mal formado |
+| `AccesoDenegadoException` | `ACCESO_DENEGADO` | 403 | Rol o asegurado no autorizado |
 
-No se crea `ConflictoException` porque ninguna regla de negocio la necesita: el 409 sale de la restricción `UNIQUE`.
+Errores técnicos en `TecnicoExceptionHandler`:
+- `WebExchangeBindException` y `ServerWebInputException` (incluye el header `Idempotency-Key` faltante) → 400.
+- `DuplicateKeyException` y `OptimisticLockingFailureException` → 409.
+- `Exception` → 500 "Error interno".
 
-### 1.3 Tablas y migraciones Flyway (`src/main/resources/db/migration`)
-**V1__crear_tablas.sql** (InnoDB, utf8mb4):
-- `asociado`: `id VARCHAR(12) PK` ('ASO-0001') · `tipo_documento VARCHAR(2) NOT NULL CHECK IN ('CC','CE','PA')` · `documento VARCHAR(20) NOT NULL` · `nombres VARCHAR(120) NOT NULL` · `celular VARCHAR(10) NULL` · `correo VARCHAR(120) NULL` · `pagadora_id VARCHAR(10) NOT NULL` · `fecha_ingreso DATE NOT NULL` · `tipo_contrato VARCHAR(10) NOT NULL CHECK IN ('INDEFINIDO','FIJO')` · `salario_neto BIGINT NOT NULL CHECK > 0` · `descuentos_vigentes BIGINT NOT NULL CHECK >= 0` · `creado_en`, `actualizado_en DATETIME(6)` · **`UNIQUE uk_asociado_documento (tipo_documento, documento)`**.
-- `solicitud`: `id VARCHAR(16) PK` ('SOL-26-003989') · `asociado_id VARCHAR(12) NOT NULL FK → asociado(id)` (+ índice) · `agencia VARCHAR(10) NOT NULL` · `analista VARCHAR(60) NOT NULL` · `pagadora_id VARCHAR(10) NOT NULL` · `monto BIGINT` · `plazo_meses INT` · `segmento_aplicado CHAR(1)` · `tasa_mensual DECIMAL(6,4)` · `cuota_capital_interes BIGINT` · `seguro_vida_deudor BIGINT` · `cuota_total BIGINT` · `total_a_pagar BIGINT` · `compromiso DECIMAL(5,4)` · `advertencias VARCHAR(200) NOT NULL DEFAULT ''` (CSV) · `radicada DATETIME(6) NOT NULL` (UTC) · `vence DATE NOT NULL`. Todas `NOT NULL`. El estado **no** se guarda (S-07).
-- `consecutivo_solicitud (numero BIGINT AUTO_INCREMENT PK, creado_en DATETIME(6) NOT NULL) AUTO_INCREMENT = 3990`.
-- `consecutivo_asociado (…igual…) AUTO_INCREMENT = 6`.
+Los handlers se dividen en `NegocioExceptionHandler` y `TecnicoExceptionHandler` (≤ 10 métodos cada uno). Logs:
+- `WARN` con el código, nunca con el cuerpo.
+- `ERROR` con stacktrace solo en el log.
 
-**V2__semilla.sql**: los 5 asociados del Anexo B (`celular` y `correo` NULL) y las 3 solicitudes, con `radicada` convertida a UTC (p. ej. 08:47-05:00 → 13:47Z), `vence` = fecha en Bogotá + 10 (2026-11-30, 2026-12-11, 2026-12-11) y los valores calculados con `INSERT … SELECT` desde `asociado`: `ROUND(monto*t*POW(1+t,n)/(POW(1+t,n)-1))`, seguro `ROUND(monto*0.35/1000)`, compromiso `ROUND((descuentos+cuota_total)/salario,4)` (S-20). Control: SOL-26-003989 debe quedar con 717042 / 7000 / 724042 / 26065512 / 0.3986.
+### 1.4 Tablas y migraciones Flyway (`prueba/src/main/resources/db/migration`)
+**V1__crear_tablas.sql**, con InnoDB y utf8mb4.
+```
+asegurado(asegurado VARCHAR(10) PK, tipo_documento VARCHAR(3), numero_documento VARCHAR(20), nombre VARCHAR(120),
+          poliza VARCHAR(20), plan VARCHAR(10) CHECK IN('esencial','plus'), inicio_vigencia DATE, fin_vigencia DATE,
+          estado VARCHAR(10), deducible_consumido DECIMAL(14,0) NOT NULL, deducible_consumido_anterior DECIMAL(14,0) NULL,
+          tipo_cuenta VARCHAR(10), numero_cuenta VARCHAR(20),
+          CHECK (deducible_consumido >= 0 AND deducible_consumido <= CASE plan WHEN 'esencial' THEN 400000 ELSE 200000 END),
+          CHECK (deducible_consumido_anterior IS NULL OR deducible_consumido_anterior <= CASE plan WHEN 'esencial' THEN 400000 ELSE 200000 END))
+tarifa(cups VARCHAR(10) PK, descripcion VARCHAR(120), tipo_servicio VARCHAR(30), tarifa_unidad DECIMAL(14,0) CHECK > 0)
+reembolso(id BIGINT AUTO_INCREMENT PK, asegurado VARCHAR(10) FK→asegurado, idempotency_key VARCHAR(100) NOT NULL,
+          cufe VARCHAR(96) NOT NULL CHECK (cufe = LOWER(cufe)), nit_prestador VARCHAR(15), cups VARCHAR(10) (sin FK: puede no estar en el tarifario),
+          cantidad INT CHECK > 0, diagnostico VARCHAR(10), fecha_servicio DATE, fecha_factura DATE, fecha_radicacion DATE,
+          valor_pagado DECIMAL(14,0), decision VARCHAR(12), motivo VARCHAR(200),
+          valor_reconocido, deducible_aplicado, coaseguro, valor_a_pagar DECIMAL(14,0) NULL,
+          estado VARCHAR(20), pago_enviado BOOLEAN NOT NULL DEFAULT FALSE, id_transferencia VARCHAR(40) NULL, motivo_pago VARCHAR(40) NULL,
+          version BIGINT NOT NULL, creado_en, actualizado_en TIMESTAMP,
+          UNIQUE uk_reembolso_cufe(cufe), UNIQUE uk_reembolso_idem(asegurado, idempotency_key),
+          INDEX idx_reembolso_estado(estado, id)) AUTO_INCREMENT = 7101
+```
+**V2__datos_iniciales.sql** carga los 6 asegurados con los valores **iniciales** de 4.1 y las 6 tarifas.
 
-**Ensamble del agregado (sin relaciones JPA):** `SolicitudPersistenceAdapter.buscarPorIdYAgencia` hace `solicitudRepo.findByIdAndAgencia(id, agencia)` → `flatMap(e -> asociadoRepo.findById(e.asociadoId()).map(a -> mapper.aDominio(e, a)))`. Las solicitudes nunca se modifican, así que `SolicitudEntity implements Persistable<String>` con `isNew() = true` (INSERT con id asignado por la app). `AsociadoEntity implements Persistable<String>` con un campo `@Transient boolean nuevo` que fija el adaptador (`registrar` → true, `actualizar` → false).
+**V3__reembolsos_de_ejemplo.sql** inserta RE-7101…RE-7108 con `id` explícito y los resultados del oráculo (ANALISIS §4.1), con `idempotency_key = 'carga-inicial-RE-71xx'`. Después actualiza el deducible: `R-201 → 400000`, `R-205 → 400000` (S-10). El siguiente id es 7109.
 
-**Concurrencia:**
-- Ids: consecutivos con `AUTO_INCREMENT` de MySQL (`DatabaseClient`: `INSERT INTO consecutivo_x (creado_en) VALUES (NOW(6))` con `returnGeneratedValues("numero")`). Es atómico entre las 4 instancias, sin locks de aplicación. Los huecos por rollback se aceptan (ADR-010).
-- Alta del asociado: `UNIQUE (tipo_documento, documento)`; la carrera entre dos altas termina en `DuplicateKeyException` → 409.
-- Actualización del asociado: *last write wins* sin `@Version`. Cada solicitud guarda su propia foto de la oferta, así que dos actualizaciones casi simultáneas no corrompen ninguna oferta (riesgo R11).
-- La transacción (`@Transactional` en `RadicarSolicitudUseCase`) cubre asociado, consecutivo y solicitud; si algo falla, no se guarda nada.
+**Concurrencia (ADR-009):**
+- En la radicación y en la revisión, `SELECT … FROM asegurado WHERE asegurado = :id FOR UPDATE` dentro de la transacción del caso de uso. Las facturas del mismo asegurado enviadas en paralelo se **serializan**, mientras que asegurados distintos no se bloquean entre sí.
+- Respaldos: `UNIQUE(cufe)`, `UNIQUE(asegurado, idempotency_key)` y el CHECK del deducible.
+- `@Version` en `reembolso` para la revisión concurrente y el procesador de pagos.
+- `DuplicateKeyException` responde 409.
 
-### 1.4 Configuración (Anexo A + pagadoras del Anexo B)
-`application.properties` se convierte a **`application.yml`** y el bloque `libranza:` del Anexo A se copia casi literal (el *relaxed binding* de Spring acepta `plazo_meses`), más `libranza.pagadoras` (lista del Anexo B) y `seguridad.jwt.secreto: ${JWT_SECRET}`. `LibranzaProperties` (`@ConfigurationProperties`, en `infrastructure/config`) se transforma en el record de dominio `ParametrosLibranza` y en un `Map<String, Pagadora>`.
+**Armado:** sin relaciones. El GET lee `reembolso` por PK y `asegurado` por PK, y el caso de uso combina las dos lecturas con `zipWith`.
 
-### 1.5 Contrato API (Anexo C, sin desviaciones)
-JSON en **snake_case** con `@JsonNaming(SnakeCaseStrategy)` en cada record DTO. Va por DTO y no global para que también funcione en `WebTestClient.bindToController` (ADR-016; en Jackson 3 el paquete es `tools.jackson.databind…`, el desarrollador lo verifica).
+**Ids:** `id` AUTO_INCREMENT y en la API `"RE-" + id` (ADR-016). El `RestMapper` parsea `RE-(\d+)`; un formato inválido responde 404.
 
-**POST /solicitudes**: rol ANALISTA.
-- `dto/in/RadicarSolicitudRequest(@Valid @NotNull AsociadoRequest asociado, @NotNull @Positive Long monto, @NotNull @Positive Integer plazoMeses)`.
-- `dto/in/AsociadoRequest`: `tipoDocumento @NotBlank @Pattern("CC|CE|PA")` · `documento @NotBlank @Pattern("[A-Za-z0-9]{4,20}")` · `nombres @NotBlank @Size(max=120)` · `celular @NotBlank @Pattern("\\d{10}")` · `correo @NotBlank @Email @Size(max=120)` · `pagadoraId @NotBlank @Pattern("PAG-\\d{2}")` · `fechaIngreso @NotNull @PastOrPresent LocalDate` · `tipoContrato @NotBlank @Pattern("INDEFINIDO|FIJO")` · `salarioNeto @NotNull @Positive Long` · `descuentosVigentes @NotNull @PositiveOrZero Long`. Ambos records con `@JsonIgnoreProperties(ignoreUnknown = true)`. Los enums llegan como `String` con `@Pattern` para que el 400 diga el campo. Los rangos de monto y plazo los valida el dominio desde la configuración (RN-02, ADR-016).
-- `dto/out/SolicitudRadicadaResponse(id, asociadoId, segmentoAplicado, tasaMensual BigDecimal, cuotaCapitalInteres long, Map<String,Long> seguros, cuotaTotal, totalAPagar, compromiso BigDecimal, List<String> advertencias, LocalDate vence)`.
-- Respuestas: **201** + `Location: /solicitudes/{id}` · **400** `errores[{campo, motivo}]` · **401** · **403** · **422** `{codigo, detalle}` · 409 (carrera, fuera del contrato pero coherente con los criterios).
+**Pool:** `spring.r2dbc.pool.max-size=10` (10 pods × 10 = 100 ≤ límite; ver INCIDENTE).
 
-**GET /solicitudes/{id}**: rol ANALISTA.
-- `dto/out/SolicitudResponse(id, estado, agencia, analista, radicada OffsetDateTime(-05:00), vence, monto, plazoMeses, segmentoAplicado, tasaMensual, cuotaCapitalInteres, seguros, cuotaTotal, totalAPagar, compromiso, advertencias, AsociadoResponse asociado)`.
-- `dto/out/AsociadoResponse(id, tipoDocumento, documento "XXXXXX6789", nombres, celular "XXXXXX2210" o null, correo, pagadoraId, fechaIngreso, tipoContrato, salarioNeto, descuentosVigentes)`.
-- Respuestas: **200** · **401** · **403** · **404** (no existe, otra agencia o id mal formado; mismo cuerpo).
+### 1.5 Contrato API (JSON en snake_case con `@JsonProperty`; errores en `ProblemDetail`)
+| Método y ruta | Entrada | Salida | Códigos |
+|---|---|---|---|
+| `POST /reembolsos` | Headers `X-Usuario`, `Idempotency-Key` (1–100 caracteres). Body `RadicarReembolsoRequest` | `ReembolsoResponse` | **201** + `Location: /reembolsos/RE-7109` (nuevo, también si queda negado o en revisión) · **200** reenvío con la misma clave · 400 · 401 · 403 · 404 asegurado · 409 factura repetida (`reembolso_existente`) o clave reutilizada · 500 |
+| `GET /reembolsos/{reembolso}` | Header `X-Usuario` | `DetalleReembolsoResponse` | 200 · 401 · 403 · 404 (inexistente, ajeno o id mal formado) |
+| `POST /reembolsos/{reembolso}/revision` | Header `X-Usuario`. Body `ResolverRevisionRequest` | `ReembolsoResponse` | 200 · 400 · 401 · 403 · 404 · 409 no está en revisión o versión · 422 valor > pagado o falta al aprobar |
 
-**Identidad:** JWT HS256 (`Authorization: Bearer`), secreto `JWT_SECRET` de al menos 32 bytes, validado en local con `NimbusReactiveJwtDecoder.withSecretKey`. Validadores: firma, `exp`, claim `agencia` presente (si falta, 401). La claim `rol` se convierte en `ROLE_ANALISTA` y `pathMatchers("/solicitudes/**").hasRole("ANALISTA")`. Libres de autenticación: `/actuator/health`, `/v3/api-docs/**`, `/swagger-ui*/**`. API stateless (`NoOpServerSecurityContextRepository`), CSRF deshabilitado porque no hay cookies de sesión.
+**`RadicarReembolsoRequest`** (`dto/in`, record, `@JsonIgnoreProperties(ignoreUnknown = true)`, `toString` sin diagnóstico):
 
-### 1.6 Lecciones del incidente aplicadas al diseño (resumen para el POSTMORTEM)
-| Hallazgo del 1 de diciembre | Lo que hace este corte |
+| Campo | Validación |
 |---|---|
-| Caché con llave solo `id`, delante de la autorización: un HIT servía a cualquier agencia (09:14:20) | Sin caché (ADR-008). La agencia va **dentro de la consulta** (`WHERE id AND agencia`) y el dominio la vuelve a verificar (`esVisiblePara`) (ADR-007) |
-| Caché sin tamaño máximo y TTL de 24 h: heap al 93 %, GC p99 de 1,9 s, POST p95 de 690 ms | No hay estado en memoria por solicitud; el heap no crece con el tráfico |
-| Estado `VIGENTE` congelado en la caché (10:31) | El estado se calcula en cada lectura con un `Clock` de Bogotá (S-07) |
-| Log con el documento completo (08:47:31 `doc=1020456789`) | Los logs solo llevan id, agencia y analista (sección 7 de los criterios) |
-| La réplica y el front eran hipótesis falsas | El postmortem las descarta con la evidencia por hora (T-07) |
+| `asegurado` | `@NotBlank @Pattern("^R-\\d{1,9}$")` |
+| `cufe` | `@NotBlank @Pattern("^[0-9a-fA-F]{16,96}$")` |
+| `nit_prestador` | `@NotBlank @Pattern("^\\d{9}-\\d$")` |
+| `cups` | `@NotBlank @Pattern("^\\d{6}$")` |
+| `cantidad` | `@NotNull @Positive @Max(100)` |
+| `diagnostico` | `@NotBlank @Pattern("^[A-Z]\\d{2}(\\.[0-9A-Z]{1,4})?$")` |
+| `fecha_servicio`, `fecha_factura` | `@NotNull @PastOrPresent` |
+| `valor_pagado` | `@NotNull @Positive @Digits(integer = 12, fraction = 0)` |
 
----
+**`ResolverRevisionRequest`**:
+- `decision`: `@NotBlank @Pattern("^(aprobar|negar)$")`.
+- `valor_reconocido`: `@Positive @Digits(12, 0)`, opcional; el dominio lo exige al aprobar y responde 422 si falta.
+- `motivo`: `@NotBlank @Size(max = 200)`.
 
-## 2. Paquetes (estructura obligatoria, un solo módulo de negocio)
+**`ReembolsoResponse`** (`dto/out`): `reembolso, decision, motivo, valor_reconocido, deducible_aplicado, coaseguro, valor_a_pagar, estado`. Estos son los campos literales del enunciado.
+
+**`DetalleReembolsoResponse`** (`@JsonInclude(NON_NULL)`):
+- `reembolso, asegurado, documento` (enmascarado), `cufe, nit_prestador, cups, cantidad`, `diagnostico` (solo auditor o dueño), `fecha_servicio, fecha_factura, fecha_radicacion, valor_pagado, decision, motivo, estado`.
+- `liquidacion {valor_reconocido, deducible_aplicado, coaseguro, valor_a_pagar}`.
+- `pago {referencia_cliente, id_transferencia, cuenta_destino` (enmascarada), `tipo_cuenta, motivo_rechazo}`.
+
+**Banco Cordillera (cliente, ADR-014):**
+- `POST {banco.url}/pagos/v2/transferencias` con `Idempotency-Key: <referencia>` y body `{referencia_cliente, cuenta_destino, tipo_cuenta, documento_titular, valor}`. Respuestas: 202 `{id_transferencia, estado}` o 422 `{motivo}`.
+- `GET {banco.url}/pagos/v2/transferencias?referencia_cliente=` → 200 `[{id_transferencia, referencia_cliente, estado, motivo}]`.
+- Timeout de 10 s. Un 503, 429, timeout o error de conexión se convierte en `PasarelaNoDisponibleException` (dominio `pago`).
+
+### 1.6 Paquetes (`com.ias.prueba`)
 ```
-com.ias.prueba
-├── domain/
-│   ├── model/      Segmento, Pagadora, TipoDocumento, TipoContrato, DocumentoIdentidad, Contacto, DatosLaborales,
-│   │               AsociadoId, Asociado, SolicitudId, Analista, ParametrosLibranza, CuotaFrancesa, TipoSeguro, Seguro,
-│   │               ReglaSeguro, SeguroVidaDeudor, SolicitudCredito, Compromiso, Advertencia, CodigoRechazo, Oferta,
-│   │               SimuladorLibranza, Solicitud, EstadoSolicitud
-│   ├── exception/  NegocioException, DatoInvalidoException, ReglaNegocioException, NoEncontradoException
-│   └── port/       PagadoraCatalogoPort, AsociadoRepositoryPort, SolicitudRepositoryPort, ConsecutivoPort
-├── application/
-│   └── usecase/    RadicarSolicitudUseCase, RadicarSolicitudComando, ConsultarSolicitudUseCase
-└── infrastructure/
-    ├── entrypoint/rest/  SolicitudController, GlobalExceptionHandler
-    │   ├── dto/in/       RadicarSolicitudRequest, AsociadoRequest
-    │   ├── dto/out/      SolicitudRadicadaResponse, SolicitudResponse, AsociadoResponse
-    │   └── mapper/       SolicitudRestMapper (Request → comando, dominio → Response)
-    ├── persistence/      AsociadoEntity, SolicitudEntity, AsociadoR2dbcRepository, SolicitudR2dbcRepository,
-    │   │                 AsociadoPersistenceAdapter, SolicitudPersistenceAdapter, ConsecutivoAdapter
-    │   └── mapper/       AsociadoPersistenceMapper, SolicitudPersistenceMapper
-    ├── security/         SeguridadConfig (SecurityWebFilterChain), JwtConfig (decoder + converter), AnalistaAutenticado
-    └── config/           LibranzaProperties, LibranzaConfig (beans: ParametrosLibranza, Clock, List<ReglaSeguro>, SimuladorLibranza),
-                          PagadoraConfiguracionAdapter
-src/test/java/com/ias/prueba/herramientas/GenerarToken.java   (tarea Gradle generarToken, no va en producción)
+domain/model/asegurado/{Asegurado, Plan, Vigencia, PeriodoVigencia, Documento, Cuenta, LiquidacionAsegurado}
+domain/model/asegurado/gateways/AseguradoRepository        buscar(codigo), buscarParaActualizar(codigo) [FOR UPDATE], actualizarDeducible(asegurado)
+domain/model/tarifa/{Tarifa, TipoServicio}   gateways/TarifaRepository   buscarPorCups(cups)
+domain/model/reembolso/{Reembolso, SolicitudRadicacion, Cufe, Diagnostico, Decision, EstadoReembolso, Liquidacion, Dictamen, Pago, ResolucionRevision}
+domain/model/reembolso/reglas/{ReglaRadicacion, ContextoRadicacion, ReglaPlazo, ReglaVigencia, ReglaTarifa, ReglaCoberturaPlan, EvaluadorRadicacion}
+domain/model/reembolso/gateways/ReembolsoRepository         guardar, buscarPorId, buscarPorCufe, buscarPorIdempotencia(asegurado,key), buscarPagosPendientes(limite)
+domain/model/pago/{Transferencia, TransferenciaConsultada, ResultadoEnvio, PasarelaNoDisponibleException}   gateways/BancoPagosGateway   enviar(Transferencia): Mono<ResultadoEnvio>, consultar(referencia): Flux<TransferenciaConsultada>
+domain/model/usuario/{Usuario, Rol}
+domain/exception/{NegocioException, NoEncontradoException, ReglaNegocioException, ConflictoException, FacturaRepetidaException, NoAutenticadoException, AccesoDenegadoException}
+application/usecase/reembolso/{RadicarReembolsoUseCase, ConsultarReembolsoUseCase, ResolverRevisionUseCase, DetalleReembolso (record de lectura: reembolso + asegurado + verDiagnostico)}
+application/usecase/pago/ProcesarPagosPendientesUseCase
+infrastructure/entrypoints/web/reembolso/{ReembolsoController, dto/in/{RadicarReembolsoRequest, ResolverRevisionRequest}, dto/out/{ReembolsoResponse, DetalleReembolsoResponse}, mapper/ReembolsoRestMapper}
+infrastructure/entrypoints/web/error/{NegocioExceptionHandler, TecnicoExceptionHandler}
+infrastructure/entrypoints/scheduler/ProcesadorPagosScheduler
+infrastructure/security/UsuarioHeaderMapper      (X-Usuario → Usuario; autenticación simulada, sin Spring Security)
+infrastructure/drivenadapters/r2dbc/{asegurado,tarifa,reembolso}/{XxxEntity, XxxR2dbcRepository, mapper/XxxPersistenceMapper, XxxPersistenceAdapter}
+infrastructure/drivenadapters/bancocordillera/{BancoCordilleraHttpAdapter, BancoCordilleraSimuladoAdapter, dto/*, BancoCordilleraProperties}
+infrastructure/config/{ClockConfig, ReglasRadicacionConfig, BancoConfig}
 ```
-Puertos:
-- `PagadoraCatalogoPort.buscar(String id): Mono<Pagadora>`.
-- `AsociadoRepositoryPort.buscarPorDocumento(DocumentoIdentidad): Mono<Asociado>`, `.registrar(Asociado): Mono<Asociado>`, `.actualizar(Asociado): Mono<Asociado>`.
-- `SolicitudRepositoryPort.guardar(Solicitud): Mono<Solicitud>`, `.buscarPorIdYAgencia(String id, String agencia): Mono<Solicitud>`.
-- `ConsecutivoPort.siguienteSolicitud(): Mono<Long>`, `.siguienteAsociado(): Mono<Long>`.
 
-`AnalistaAutenticado` (infraestructura) lee `ReactiveSecurityContextHolder` y entrega un `Mono<Analista>` con `sub` y `agencia`. El controller depende de él, así las pruebas con `bindToController` lo simulan sin montar la cadena de seguridad.
+### 1.7 Autenticación
+El enunciado define **autenticación simulada** con `X-Usuario: rol:codigo` y excluye endpoints extra y proveedores reales. Por eso **no** se implementa `POST /auth/login` ni JWT. Es una desviación consciente de la preferencia de CLAUDE.md (ADR-004).
+- `spring-boot-starter-security`, `…-oauth2-authorization-server` y sus starters de test **salen de `build.gradle`**.
+- La identidad se parsea en el controller (`@RequestHeader(name = "X-Usuario", required = false)` → `UsuarioHeaderMapper`), y la autorización vive en el dominio (`Usuario`).
 
----
+## 2. Tareas
+Leyenda de capas: **D** dominio · **A** aplicación · **W** web · **P** persistencia · **I** integración · **C** configuración.
 
-## 3. Tareas
+### T-01 Esqueleto, errores e identidad (10 min) · RNF-05, RN-11
+- **C**:
+  - `build.gradle`:
+    - quitar security, oauth2-authorization-server y sus `-test`;
+    - agregar `org.springdoc:springdoc-openapi-starter-webflux-ui` (3.0.x, compatible con Boot 4; si no resuelve, quitarlo y anotarlo);
+    - verificar que `reactor-test` llegue por `spring-boot-starter-webflux-test`.
+  - `application.yml` (reemplaza `application.properties`):
+    - `spring.r2dbc` (`r2dbc:mysql://localhost:3306/app`, `${DB_USER:app}`/`${DB_PASSWORD:app}`, `pool.max-size: 10`);
+    - `spring.flyway.url` por JDBC;
+    - `server.error.include-stacktrace: never`;
+    - actuator solo con `health` e `info`;
+    - `banco.modo: simulado`, `banco.url`, `banco.timeout: 10s`, `banco.intervalo: 10s`, `banco.lote: 20`, `banco.pausa-entre-pagos: 400ms`.
+  - `ClockConfig` (`Clock.system(ZoneId.of("America/Bogota"))`) y `@EnableScheduling`.
+  - Borrar `PruebaApplicationTests` (es `@SpringBootTest`, ADR-001).
+- **D**: `domain/exception/*` (tabla 1.3); `Usuario`, `Rol` con `desdeEncabezado`.
+- **W**: `NegocioExceptionHandler`, `TecnicoExceptionHandler`; `infrastructure/security/UsuarioHeaderMapper`.
+- Criterios:
+  - Dado `X-Usuario: asegurado:R-201`, cuando se parsea, entonces `Usuario(ASEGURADO, "R-201")`.
+  - Dado `null`, `"R-201"` o `"admin:X"`, cuando se parsea, entonces `NoAutenticadoException` → 401.
+  - Dado `FacturaRepetidaException("RE-7103")`, cuando la maneja el handler, entonces 409 con `reembolso_existente = "RE-7103"`.
+  - Dada una excepción inesperada, cuando se maneja, entonces 500 "Error interno" sin stacktrace.
+- Verificación: `.\gradlew.bat compileJava` en verde.
 
-Convención para todas las tareas: el desarrollador implementa y hace el commit; el tester escribe las pruebas de los criterios de aceptación (patrón `dado_cuando_entonces`, `StepVerifier`, `bindToController`). Los tiempos ya incluyen la ronda de pruebas.
+### T-02 Migraciones y carga de 4.1 (6 min) · RF-04
+- **P**: `V1__crear_tablas.sql`, `V2__datos_iniciales.sql`, `V3__reembolsos_de_ejemplo.sql` (sección 1.4, con valores exactos del oráculo).
+- Criterios:
+  - Dada la BD vacía, cuando arranca la app, entonces `flyway_schema_history` tiene V1–V3 y `SELECT deducible_consumido FROM asegurado WHERE asegurado='R-201'` = 400000.
+  - Dado un INSERT con `cufe` en mayúsculas, entonces el CHECK lo rechaza.
+- Verificación manual: `docker exec pt-mysql mysql -uapp -papp app -e "SELECT id,estado,valor_a_pagar FROM reembolso"`.
 
-### [x] T-01 · Esqueleto del proyecto, configuración y manejo de errores (08:58 a 09:08, 10 min)
-- **Cubre:** RF-03 (configuración), RF-05 (dependencias), RF-06, RNF-08.
-- **Acciones:**
-  - `git init` en la raíz del kit si no existe; `.gitignore` (`.env`, `build/`, `.gradle/`, `bin/`, `.idea/`).
-  - `BITACORA.md` con la **hora de inicio 08:45** (confirmar).
-  - `build.gradle`: agregar `spring-boot-starter-oauth2-resource-server` y `org.springdoc:springdoc-openapi-starter-webflux-ui` (versión compatible con Boot 4); **conservar** `spring-boot-starter-security` (el reto pide autenticación); quitar los starters de test que no se usen.
-  - Borrar `PruebaApplicationTests` (`@SpringBootTest` va contra ADR-001 y necesitaría la BD y `JWT_SECRET`).
-  - Pasar `application.properties` a `application.yml` con R2DBC, Flyway, `server.error.*`, actuator solo `health`, el bloque `libranza` del Anexo A y las pagadoras del Anexo B, y `seguridad.jwt.secreto: ${JWT_SECRET}`. Crear `.env.example`.
-  - Crear `domain/exception/*`, `GlobalExceptionHandler` (≤ 8 métodos, con un util privado `aSnakeCase(campo)`), `LibranzaProperties` y `LibranzaConfig` (con `Clock.system(ZoneId.of("America/Bogota"))`).
-- **Archivos:** `build.gradle`, `application.yml`, `.env.example`, `.gitignore`, `domain/exception/{NegocioException, DatoInvalidoException, ReglaNegocioException, NoEncontradoException}`, `infrastructure/entrypoint/rest/GlobalExceptionHandler`, `infrastructure/config/{LibranzaProperties, LibranzaConfig}`.
-- **Criterios de aceptación:**
-  - Dado un `DatoInvalidoException("monto", "debe estar entre 1000000 y 80000000")`, cuando el handler lo procesa, entonces responde 400 con `errores[0].campo = "monto"`.
-  - Dado un `ReglaNegocioException(CAPACIDAD_INSUFICIENTE, "…")`, cuando el handler lo procesa, entonces responde 422 con `codigo = "CAPACIDAD_INSUFICIENTE"` y `detalle`.
-  - Dado un `NoEncontradoException`, entonces 404 con `detail = "Solicitud no encontrada"`.
-  - Dada una `RuntimeException("SQL…")`, entonces 500 con `detail = "Error interno"` y sin el mensaje técnico.
-  - Dado un error de Bean Validation sobre `asociado.salarioNeto`, entonces `campo = "asociado.salario_neto"`.
-- **Commit:** `chore: esqueleto, configuración del Anexo A y manejo de errores`.
+### T-03 Dominio de radicación y liquidación (15 min) · RN-02…RN-10, RN-12
+- **D**: `Plan`, `Vigencia`, `PeriodoVigencia`, `Documento`, `Cuenta`, `Asegurado`, `LiquidacionAsegurado`, `Tarifa`, `TipoServicio`, `Cufe`, `Diagnostico`, `Liquidacion`, `Dictamen`, `Decision`, `EstadoReembolso`, `Pago`, `SolicitudRadicacion`, `Reembolso`, las reglas (`reglas/*`) y `EvaluadorRadicacion`. **Strategy** en las reglas.
+- **C**: `ReglasRadicacionConfig` registra el `EvaluadorRadicacion` como bean con la lista en orden.
+- Criterios (el tester los convierte en pruebas de dominio; `@ParameterizedTest` con las 8 filas del oráculo, ANALISIS §4.1):
+  - Dado R-205 (esencial, consumido 380.000) y RE-7101 radicado el 2026-10-02, cuando se evalúa y liquida, entonces aprobado / 140.000 / 20.000 / 24.000 / 96.000 / `pago_en_proceso`.
+  - Dado R-201 con consumido 150.000, cuando se radican RE-7102 y luego RE-7103, entonces RE-7102 queda en 180.000 / 180.000 / 0 / 0 / `cerrado_sin_pago`, RE-7103 en 950.000 / 70.000 / 176.000 / 704.000, y el consumido final es 400.000.
+  - Dado RE-7105 (servicio en la vigencia anterior de R-202), cuando se liquida, entonces deducible 0 y a pagar 198.000 (no 18.000).
+  - Dado RE-7106 (94 días), entonces negado / `fuera_de_plazo`. Bordes: 90 días pasa, 91 se niega.
+  - Dado RE-7107 (CUPS 871121), entonces `en_revision` / `cups_sin_tarifa` sin liquidación.
+  - Dado RE-7108 (terapia con esencial), entonces negado / `servicio_no_cubierto`.
+  - Dado R-203 sin vigencia anterior y servicio 2026-06-10, entonces negado / `fuera_de_vigencia`.
+  - Dado un consumido que superaría el anual, cuando `liquidar`, entonces nunca lo supera: el deducible se limita al saldo (pruebas de borde: saldo 0 y saldo exacto).
+  - Dado `Cufe.de("B7E05C19D4A28F60")`, entonces es igual a `Cufe.de("b7e05c19d4a28f60")`.
+  - Dado `Documento("CC","1036654128")`, entonces `enmascarado()` = `"******4128"` y `toString` no contiene el número.
+  - Dado coaseguro con decimales (base 123.457 × 10 % = 12.345,7), entonces 12.346 (HALF_UP).
 
-### [x] T-02 · Dominio: simulación de la oferta (09:08 a 09:20, 12 min)
-- **Cubre:** RN-01 a RN-09, RN-16 (cálculo puro, sin E/S).
-- **Archivos (`domain/model`):** `Segmento`, `Pagadora`, `TipoContrato`, `DatosLaborales`, `ParametrosLibranza`, `CuotaFrancesa`, `TipoSeguro`, `Seguro`, `ReglaSeguro`, `SeguroVidaDeudor`, `SolicitudCredito`, `Compromiso`, `Advertencia`, `CodigoRechazo`, `Oferta`, `SimuladorLibranza`.
-- **Patrón:** Strategy `ReglaSeguro` (lista inyectada), para que `SimuladorLibranza` cumpla complejidad ≤ 6 y no cambie al agregar el seguro de desempleo.
-- **Criterios de aceptación (pruebas de dominio con `ParametrosLibranza` del Anexo A):**
-  - Dado ASO-0001 (PAG-02 B, ingreso 2024-06-01, salario 4.200.000, descuentos 950.000), cuando se simulan 20.000.000 a 36 meses el 2026-12-11, entonces segmento B, tasa 0.0145, cuota 717042, `VIDA_DEUDOR` 7000, cuota total 724042, total 26065512, compromiso 0.3986 y sin advertencias.
-  - Dado un asociado con 8 meses en PAG-01 (A), cuando se simula cualquier monto, entonces el segmento es B y la tasa 0.0145. (Parametrizada con 11 meses y 29 días → B; 12 meses exactos → A.)
-  - Dado un asociado con 3 meses en PAG-03 (C), cuando se simula, entonces `ReglaNegocioException` con `SEGMENTO_NO_FINANCIABLE`.
-  - Dada PAG-05 (sin convenio), entonces `PAGADORA_SIN_CONVENIO`, aunque el compromiso también falle (orden RN-16).
-  - Dado ASO-0003 (C, salario 5.600.000, descuentos 2.300.000), cuando se simulan 20.000.000 a 36 meses, entonces `CAPACIDAD_INSUFICIENTE`.
-  - Dado ASO-0004 (A, 8.000.000 a 12 meses), entonces cuota 715289, seguro 2800, compromiso 0.4219 y `COMPROMISO_ALTO`.
-  - Bordes parametrizados del compromiso: exactamente el 50 % → radica con `COMPROMISO_ALTO`; 50 % + 1 peso → `CAPACIDAD_INSUFICIENTE`; exactamente el 40 % → sin advertencia.
-  - Monto 999.999 o 80.000.001, o plazo 11 o 73 → `DatoInvalidoException` con el campo correcto; 1.000.000 / 80.000.000 / 12 / 72 → válidos.
-- **Commit:** `feat(dominio): simulación de cuota, seguros y compromiso de la libranza`.
+### T-04 Radicar de punta a punta: POST /reembolsos (15 min) · RF-01, RF-05, RN-01, RN-11, RN-14
+- **D**: puertos `AseguradoRepository`, `TarifaRepository`, `ReembolsoRepository`.
+- **A**: `RadicarReembolsoUseCase.ejecutar(Usuario, SolicitudRadicacion, idempotencyKey): Mono<ResultadoRadicacion(reembolso, nuevo: boolean)>`, `@Transactional`. Pasos privados:
+  1. `usuario.exigirAseguradoPropio`;
+  2. `asegurados.buscarParaActualizar` (FOR UPDATE), vacío → 404;
+  3. `reembolsos.buscarPorIdempotencia`: si existe, misma factura → `nuevo = false`; otra → 409;
+  4. `reembolsos.buscarPorCufe` → `FacturaRepetidaException`;
+  5. `tarifas.buscarPorCups` (vacío → `Optional.empty()`);
+  6. `evaluador.evaluar` → `aplicarDictamen`, o bien `asegurado.liquidar` + `aprobar` + `actualizarDeducible`;
+  7. `reembolsos.guardar`.
 
-### [x] T-03 · Persistencia: tablas, semilla, adaptadores y consecutivos (09:20 a 09:30, 10 min)
-- **Cubre:** RF-03 (semilla), RN-12 (persistir la actualización), RN-14 (ids), la parte de datos de RN-11.
-- **Archivos:**
-  - `domain/model/{TipoDocumento, DocumentoIdentidad, Contacto, AsociadoId, Asociado, SolicitudId, Analista, EstadoSolicitud, Solicitud}`, `domain/port/{AsociadoRepositoryPort, SolicitudRepositoryPort, ConsecutivoPort, PagadoraCatalogoPort}`.
-  - `db/migration/V1__crear_tablas.sql`, `V2__semilla.sql`.
-  - `persistence/{AsociadoEntity, SolicitudEntity, AsociadoR2dbcRepository (findByTipoDocumentoAndDocumento), SolicitudR2dbcRepository (findByIdAndAgencia), AsociadoPersistenceAdapter, SolicitudPersistenceAdapter, ConsecutivoAdapter}`, `persistence/mapper/{AsociadoPersistenceMapper, SolicitudPersistenceMapper}` (conversión CSV ↔ `List<Advertencia>`, columna `seguro_vida_deudor` ↔ `List<Seguro>`, `Instant` ↔ `LocalDateTime` UTC).
-  - `config/PagadoraConfiguracionAdapter`.
-- **Criterios de aceptación:**
-  - Dado un repositorio simulado que devuelve la entidad de SOL-26-003989 y la del ASO-0001, cuando se llama `buscarPorIdYAgencia("SOL-26-003989", "AG-12")`, entonces llega una `Solicitud` con el asociado armado y cuota total 724042.
-  - Dado `findByIdAndAgencia` vacío, entonces `Mono` vacío (verifica que se consultó con la agencia, usando `verify` con argumentos).
-  - Dado un `Asociado` nuevo, cuando se llama `registrar`, entonces se guarda una entidad con `isNew() = true`; con `actualizar`, `isNew() = false`.
-  - Dada una `Solicitud`, cuando se mapea a entidad y de vuelta, entonces se conservan advertencias, seguros, `radicada` (UTC) y `vence`.
-  - `AsociadoId.de(6)` = "ASO-0006"; `SolicitudId.de(2026-12-11, 3990)` = "SOL-26-003990"; `SolicitudId.de(…, 1234567)` = "SOL-26-1234567".
-  - `DocumentoIdentidad(CC, "1020456789").enmascarado()` = "XXXXXX6789"; con "998812", "XX8812"; `Contacto(null, null).celularEnmascarado()` vacío.
-  - `Solicitud.radicar` con ahora = 2026-12-12T04:30Z (23:30 del 11 en Bogotá) → vence 2026-12-21; `estadoAl(2026-12-21)` = VIGENTE; `estadoAl(2026-12-22)` = VENCIDA.
-  - `Asociado.actualizarCon(nuevosDatos, nuevoContacto)` conserva el id, el documento y los nombres, y cambia el salario y el celular.
-  - Verificación manual: `bootRun` aplica V1 y V2; `SELECT cuota_total FROM solicitud WHERE id='SOL-26-003989'` = 724042.
-- **Commit:** `feat(persistencia): tablas, semilla y adaptadores R2DBC`.
+  `onErrorMap(DuplicateKeyException…)` **no** va aquí (sería infraestructura): el adaptador traduce `DuplicateKeyException` sobre `uk_reembolso_cufe` a `FacturaRepetidaException` buscando el existente. Si no alcanza, el handler responde 409 genérico. Log INFO `reembolso={} decision={} estado={}`, sin datos sensibles.
+- **W**: `ReembolsoController.radicar` (`@RequestHeader X-Usuario` y `Idempotency-Key` con `@Size(max = 100)`); `RadicarReembolsoRequest`, `ReembolsoResponse`, `ReembolsoRestMapper` (`aSolicitud`, `aResponse`, `aCodigo`/`aId`). 201 + Location si `nuevo`, si no 200.
+- **P**:
+  - `AseguradoEntity`, `AseguradoR2dbcRepository` (`@Query … FOR UPDATE`, `@Modifying @Query UPDATE asegurado SET deducible_consumido=:c, deducible_consumido_anterior=:a WHERE asegurado=:id`), `AseguradoPersistenceMapper`, `AseguradoPersistenceAdapter`.
+  - `TarifaEntity`, `TarifaR2dbcRepository`, `TarifaPersistenceMapper`, `TarifaPersistenceAdapter`.
+  - `ReembolsoEntity` (`@Version`), `ReembolsoR2dbcRepository` (`findByCufe`, `findByAseguradoAndIdempotencyKey`), `ReembolsoPersistenceMapper`, `ReembolsoPersistenceAdapter`.
+- Criterios:
+  - Dado R-201 sin reembolsos y una solicitud igual a RE-7103, cuando se radica, entonces 201, `Location` `/reembolsos/RE-…` y el cuerpo del oráculo.
+  - Dado RE-7103 ya guardado, cuando R-201 radica `B7E05C19D4A28F60` con otra clave, entonces `FacturaRepetidaException("RE-7103")`, sin `guardar` ni `actualizarDeducible` (`verify(never())`).
+  - Dada la misma Idempotency-Key y el mismo CUFE, entonces 200 con el reembolso existente y sin `guardar`.
+  - Dada la misma clave y otro CUFE, entonces 409 `IDEMPOTENCY_KEY_REUTILIZADA`.
+  - Dado `X-Usuario: asegurado:R-202` con body R-201, entonces 403 sin tocar repositorios.
+  - Dado un asegurado inexistente, entonces 404.
+  - Dado un body con `cantidad: 0` o un `cufe` inválido, cuando se llama al controller, entonces 400 con `errores[].campo`.
+  - Dado que falta `Idempotency-Key`, entonces 400.
+  - Dado un aprobado, entonces se llama `actualizarDeducible` con el consumido sumado. Dado un negado, no se llama.
+- Verificación: `bootRun` + curl con `asegurado:R-206` (CUPS 890202, servicio 2026-12-01, valor 200.000), que da aprobado 180.000 / 180.000 / 0 / 0 / `cerrado_sin_pago`.
 
-### [x] T-04 · Caso de uso Radicar + POST /solicitudes de punta a punta (09:30 a 09:42, 12 min)
-- **Cubre:** RF-01, RF-04, RN-01 a RN-12, RN-14, RN-16.
-- **Archivos:**
-  - `application/usecase/{RadicarSolicitudComando (asociado + monto + plazo), RadicarSolicitudUseCase}`.
-  - `rest/SolicitudController` (método POST), `dto/in/{RadicarSolicitudRequest, AsociadoRequest}`, `dto/out/SolicitudRadicadaResponse`, `mapper/SolicitudRestMapper`.
-  - `security/AnalistaAutenticado` (en esta tarea puede ser solo la interfaz con un bean; la lectura real del token se completa en T-05).
-- **Flujo de `ejecutar(comando, analista)` (`@Transactional`, pasos privados ≤ 30 líneas):**
-  1. `pagadoras.buscar(id).switchIfEmpty(error PAGADORA_SIN_CONVENIO)`.
-  2. `map(p -> simulador.simular(solicitudCredito(fecha Bogotá del Clock), p))` (si lanza, no se escribe nada).
-  3. `asociados.buscarPorDocumento(doc).map(a -> a.actualizarCon(…)).flatMap(asociados::actualizar).switchIfEmpty(Mono.defer(registrarNuevo))`, donde `registrarNuevo` pide `consecutivos.siguienteAsociado()`.
-  4. `consecutivos.siguienteSolicitud()` → `SolicitudId.de(fecha, n)`.
-  5. `Solicitud.radicar(...)` → `solicitudes.guardar`.
-  6. Log INFO `solicitud radicada id={} agencia={} analista={}` (sin documento ni nombres). Los 422 se registran en WARN con el `codigo`.
-- **Criterios de aceptación:**
-  - **(Gherkin 1)** Dado el asociado del ejemplo del Anexo C con 30 meses en PAG-02, cuando el analista radica 20.000.000 a 36 meses (Clock 2026-12-11), entonces el caso de uso devuelve cuota total 724042 sin advertencias, y el controller responde 201 con `cuota_total: 724042`, `seguros.VIDA_DEUDOR: 7000`, `vence: "2026-12-21"`, `Location: /solicitudes/SOL-26-…` y los nombres JSON en snake_case.
-  - **(Gherkin 2)** Dado un asociado con 8 meses en una pagadora de segmento A, cuando radica, entonces `segmento_aplicado: B` y `tasa_mensual: 0.0145`.
-  - **(Gherkin 3)** Dado un compromiso mayor al 50 %, cuando radica, entonces 422 con `codigo: CAPACIDAD_INSUFICIENTE` y **no se guarda nada** (`verify(asociados, never()).registrar/actualizar`, `verify(consecutivos, never())`, `verify(solicitudes, never()).guardar`).
-  - Dado un documento existente, cuando radica, entonces se llama `actualizar` (no `registrar`) y la respuesta trae su `asociado_id`.
-  - Dado un documento nuevo, entonces se llama `siguienteAsociado` y `registrar`, y `asociado_id = ASO-0006`.
-  - Dada PAG-05 o una pagadora inexistente → 422 `PAGADORA_SIN_CONVENIO`. Dado ASO-0005 → 422 `SEGMENTO_NO_FINANCIABLE`.
-  - Dado un body sin `asociado.documento`, con `celular: "123"` o con `tipo_documento: "TI"`, entonces 400 con el campo en snake_case (`asociado.documento`, …). Dado un JSON malformado → 400.
-  - Dado `monto: 900000` → 400 con `campo: "monto"`.
-- **Commit:** `feat(radicacion): POST /solicitudes con cálculo, capacidad y alta o actualización del asociado`.
+**→ Fin de la Parte 1 (meta ~20:40): registrar la hora en DECISIONES.**
 
-### [x] T-05 · Seguridad: JWT local, roles y herramienta de token (09:42 a 09:50, 8 min)
-- **Cubre:** RF-05, RN-15, RNF-05.
-- **Archivos:** `security/{SeguridadConfig, JwtConfig, AnalistaAutenticado}`; `src/test/java/.../herramientas/GenerarToken` + tarea `generarToken` (`JavaExec`) en `build.gradle` (`.\gradlew.bat generarToken --args="l.rendon AG-12 ANALISTA"`).
-- **Criterios de aceptación:**
-  - Dado un JWT firmado con el secreto, `rol=ANALISTA` y `agencia=AG-12`, cuando el converter lo procesa, entonces la autoridad es `ROLE_ANALISTA`.
-  - Dado un JWT sin claim `agencia`, cuando el decoder lo valida, entonces falla (401).
-  - Dado un JWT firmado con otro secreto o expirado, entonces falla (401).
-  - Dado un contexto de seguridad con un JWT de `sub=p.vargas` y `agencia=AG-07`, cuando se llama `AnalistaAutenticado.obtener()`, entonces `Analista("p.vargas", "AG-07")` (con `StepVerifier` y `ReactiveSecurityContextHolder.withAuthentication`).
-  - Manual (curl, y luego en la evidencia del README): sin token → 401; token con `rol=AUDITOR` → 403; token ANALISTA → 201.
-  - *Si sobra tiempo:* prueba de la cadena con `WebTestClient.bindToController(...).webFilter(new WebFilterChainProxy(cadena))` para 401 y 403.
-- **Commit:** `feat(seguridad): JWT HS256 local con claims sub, agencia y rol`.
+### T-05 Consultar: GET /reembolsos/{reembolso} (8 min) · RF-02, RF-09, RN-11, RN-12
+- **A**: `ConsultarReembolsoUseCase.ejecutar(Usuario, id): Mono<DetalleReembolso>`, `@Transactional(readOnly = true)`: buscar (404) → `usuario.exigirPuedeConsultar` → `asegurados.buscar` → `DetalleReembolso(reembolso, asegurado, usuario.puedeVerDiagnostico(reembolso))`.
+- **W**: `ReembolsoController.consultar`, `DetalleReembolsoResponse`, método `aDetalle` en el mapper (usa `enmascarado()`).
+- Criterios:
+  - Dado RE-7102 y `operaciones:OP-02`, entonces 200 sin `diagnostico`, `documento "******4128"`, `cuenta_destino "******9031"`.
+  - Dado `auditor:AM-07`, entonces `diagnostico "M54.5"`.
+  - Dado el dueño `asegurado:R-201`, entonces ve el diagnóstico.
+  - Dado `asegurado:R-202`, entonces 404.
+  - Dado `RE-9999` o `XX-1`, entonces 404.
+  - Sin `X-Usuario`, entonces 401.
 
-### [x] T-06 · Caso de uso Consultar + GET /solicitudes/{id} (09:50 a 10:00, 10 min). **Cierre de CRED-201**
-- **Cubre:** RF-02, RN-10, RN-11, RN-13, RNF-02, RNF-04.
-- **Archivos:** `application/usecase/ConsultarSolicitudUseCase` (`@Transactional(readOnly = true)`); el GET en `SolicitudController`; `dto/out/{SolicitudResponse, AsociadoResponse}`; métodos de respuesta en `SolicitudRestMapper` (si pasa de 10 métodos, separar en `ConsultaSolicitudRestMapper`).
-- **Flujo:** `solicitudes.buscarPorIdYAgencia(id, analista.agencia()).filter(s -> s.esVisiblePara(analista)).switchIfEmpty(Mono.error(new NoEncontradoException(...)))` y luego `map` a una vista con `estadoAl(LocalDate.now(clock))`.
-- **Criterios de aceptación:**
-  - **(Gherkin 4)** Dada una solicitud radicada en AG-12, cuando un analista de AG-07 la consulta, entonces 404 con el mismo cuerpo que un id inexistente (el puerto se llama con `"AG-07"`, y el dominio la descarta si el adaptador devolviera una de otra agencia).
-  - Dado SOL-26-003989 consultado por AG-12 el 2026-12-14, entonces 200 con `estado: VENCIDA` (vence 2026-12-11), `asociado.documento: "XXXXXX6789"` y la oferta guardada.
-  - Dada una solicitud que vence el 2026-12-21, consultada el 21 → `VIGENTE`; el 22 → `VENCIDA`.
-  - Dado un asociado con celular "3157782210" → `"XXXXXX2210"`; sin celular → `null`.
-  - Dado el id "abc" → 404.
-  - El controller responde `application/json` con nombres en snake_case.
-- **Al terminar:** `.\gradlew.bat build` en verde, verificación manual por curl de los 4 escenarios Gherkin y **hora de cierre de CRED-201 en `BITACORA.md`**.
-- **Commit:** `feat(consulta): GET /solicitudes/{id} aislado por agencia y enmascarado`.
+### T-06 Revisión del auditor: POST /reembolsos/{reembolso}/revision (8 min) · RF-03, RN-13
+- **D**: `ResolucionRevision(decision, valorReconocido Optional, motivo)`, `Reembolso.resolverRevision`.
+- **A**: `ResolverRevisionUseCase.ejecutar(Usuario, id, ResolucionRevision)`, `@Transactional`:
+  1. `exigirAuditor`;
+  2. buscar (404);
+  3. `asegurados.buscarParaActualizar(reembolso.asegurado())`;
+  4. `resolverRevision` con un liquidador que usa `asegurado.periodoDe(fechaServicio)` + `asegurado.liquidar`;
+  5. guardar los dos (`@Version` → 409 si dos auditores chocan).
+- **W**: `ReembolsoController.revisar`, `ResolverRevisionRequest`, mapper.
+- Criterios: tabla de revisión de ANALISIS §4.1. Aprobar 150.000 da `cerrado_sin_pago` con consumido de R-206 en 150.000; negar da `negado`; 200.000 da 422; RE-7103 da 409; operaciones da 403; RE-9999 da 404; un body sin `motivo` da 400.
 
-### [x] T-07 · CRED-203: POSTMORTEM, MATRIZ-RIESGOS y COMO-EXTENDER (10:00 a 10:15, 15 min)
-- **Cubre:** RF-07, RF-08, RF-09.
-- **`POSTMORTEM.md` (contenido ya analizado, para redactar):**
-  - **Qué pasó / para quién / cuánto:** 07:12, despliegue de api-creditos 3.2.0 con caché en memoria (llave = solo `id`, sin tamaño máximo, TTL 24 h). Exposición de **07:12 a 11:02 (3 h 50 min)**; primer reporte a las 09:16; mitigado a las 11:02 apagando la bandera (1 h 46 min desde el primer reporte); sin reportes nuevos desde las 11:03. **19 solicitudes** vistas por analistas de otra agencia (AG-07 y al menos dos agencias más), con asociados afectados → notificación por Ley 1581. Efectos secundarios: degradación del POST (p95 690 ms, 5xx 4 %, GC p99 1.900 ms a las 10:50) y estados vencidos mostrados como `VIGENTE`.
-  - **Causa raíz y capa:** capa de **aplicación/servicio de api-creditos (back-end)**. La caché de respuestas del GET estaba **antes** del control de autorización por agencia y su llave no incluía la agencia: el control se hacía solo en el camino MISS (consulta a la BD). No es la BD, ni el front, ni la infraestructura.
-  - **Evidencia por hora:** 07:12 nota del cambio (llave `id`, sin tamaño, 24 h) · 09:13:55 AG-12 / l.rendon, MISS, 200 (la dueña llena la caché) · **09:14:20 AG-07 / p.vargas, HIT, 200 en 3 ms** (la misma solicitud servida a otra agencia) · 09:16 reporte de p.vargas · 09:41:07 AG-07, MISS, **404** sobre SOL-26-003921 y 10:02:12 AG-21 (dueña), MISS, 200: sin caché la autorización funciona · heap 48 % → 55 % → 81 % → 93 % y GC p99 30 → 1.900 ms entre 07:00 y 10:50, consistente con una caché sin límite · 11:02 se apaga `consulta-cache` · 11:03 cesan los reportes · 11:15 heap 52 %, GC 35 ms, POST 150 ms, GET 205 ms (vuelve a la línea base sin caché) · 10:31 una vencida se ve `VIGENTE`: respuesta congelada hasta 24 h.
-  - **Hipótesis descartadas:** (1) *front 5.1.0* (09:58): los reportes cesaron a las 11:03 con el apagado de la bandera, **antes** del rollback del front a las 11:25, que no cambió las métricas; además el log muestra que el API respondió 200 con HIT. (2) *Réplica atrasada* (10:20): explica el 22 % de 5xx de 40 s a las 08:05, pero la réplica se puso al día a las 08:09 (confirmado a las 12:30) y la fuga siguió hasta las 11:02; los datos viejos no explican datos de **otra agencia**. (3) *Subir a 8 instancias* (10:52): cada instancia tendría su propia caché sin límite; habría más memoria total, pero no corrige ni la fuga ni el crecimiento.
-  - **Acciones:** la agencia va en la consulta y en el dominio; prueba automatizada de aislamiento entre agencias (incluido el caso con caché); nada de datos personales en los logs (el log de las 08:47:31 trae el documento completo); toda caché con tamaño máximo, TTL corto y métrica; el estado se calcula al leer; revisión de seguridad obligatoria para cambios con bandera que tocan datos personales; alerta de heap > 80 %.
-  - **Petición de las 15:40 sin reabrir la fuga:** (1) medir primero: el GET de este corte es una lectura por PK + agencia y un PK de asociado, y debería cumplir < 150 ms sin caché (meta verificable con k6); (2) si aun así hace falta una caché: llave `(agencia, id)` o caché **después** de la autorización; **sin datos personales** en la caché (RNF-03: solo la foto financiera de la oferta, y el asociado se lee por PK), tamaño máximo acotado, TTL corto, estado calculado al leer, invalidación innecesaria porque la solicitud es inmutable; (3) encenderla con bandera por agencia piloto, con una prueba automática de acceso cruzado (AG-07 pide una de AG-12 después de un HIT → 404) como compuerta del despliegue.
-- **`MATRIZ-RIESGOS.md`:** matriz 3×3 de probabilidad × impacto a partir de `docs/RIESGOS.md` (R2 y R5 a R14), cada uno con su mitigación y su responsable (rol: desarrollador, líder técnico, SRE, DBA, oficial de seguridad/datos).
-- **`COMO-EXTENDER.md` (seguro de desempleo, Anexo E), paso a paso para un junior:**
-  1. `TipoSeguro.DESEMPLEO`.
-  2. `libranza.seguro_desempleo_por_mil_mensual: 1.20` en `application.yml` + `LibranzaProperties` + `ParametrosLibranza`.
-  3. `SolicitudCredito` lleva `seguroDesempleo` (boolean).
-  4. Nueva clase `SeguroDesempleo implements ReglaSeguro`: vacío si no se eligió; con contrato FIJO lanza `ReglaNegocioException` (un nuevo `CodigoRechazo`, p. ej. `SEGURO_DESEMPLEO_NO_APLICA`, que el junior registra en un ADR); si no, `monto × 1,20 / 1000` `HALF_UP`.
-  5. Registrarla en la lista de `LibranzaConfig`.
-  6. `AsociadoRequest`/`RadicarSolicitudRequest` con `seguro_desempleo` (`Boolean`, por defecto false) y el mapper.
-  7. `V3__seguro_desempleo.sql`: `ALTER TABLE solicitud ADD seguro_desempleo BIGINT NULL` + el mapper de persistencia.
-  8. La respuesta muestra `seguros.DESEMPLEO`.
-  9. Pruebas: 20.000.000 con desempleo → 24.000 adicionales y el compromiso lo incluye; FIJO → 422; sin elegirlo → igual que hoy.
-  10. Correr `.\gradlew.bat test`.
-- **Commit:** `docs: postmortem, matriz de riesgos y guía de extensión (CRED-203)`.
+### T-07 Pago resiliente y conciliación (13 min) · RF-07, RF-08, RN-15, RN-16, RN-17
+- **D**: `pago/*` y `BancoPagosGateway`; métodos de `Reembolso`: `marcarEnviado`, `conciliar`, `rechazarPago`, `referenciaCliente`.
+- **A**: `ProcesarPagosPendientesUseCase.ejecutar(): Mono<Long>` (cantidad procesada):
+  - `reembolsos.buscarPagosPendientes(lote)` (estado `pago_en_proceso`, orden por `actualizado_en`), luego `.delayElements(pausa)` + `concatMap(this::procesar)`, que es secuencial y no supera ~4 req/s.
+  - `procesar`: si `!pago.enviado`, llama `enviar`:
+    - `ACEPTADA(id)` → `marcarEnviado(id)`;
+    - `REFERENCIA_REPETIDA` → `marcarEnviado(null)`;
+    - `DATOS_INVALIDOS` → `rechazarPago`.
+  - Si ya está enviado, llama `consultar(referencia)` → `conciliar(primera)`.
+  - `onErrorResume(PasarelaNoDisponibleException)` → deja el reembolso como está y log WARN con el código del reembolso. El siguiente ciclo reintenta con la **misma** referencia.
+  - Cada reembolso se guarda por separado. **Nunca** se llama al banco dentro de una transacción de BD.
+- **W/entrypoint**: `ProcesadorPagosScheduler` con `@Scheduled(fixedDelayString = "${banco.intervalo}")` que **devuelve `Mono<Void>`**: Spring 6.1+ se suscribe solo, sin `subscribe()` manual.
+- **I**:
+  - `BancoCordilleraHttpAdapter` (WebClient con `baseUrl`, timeout, `Idempotency-Key = referencia`; 202, 422 por motivo, y 5xx/429/timeout/conexión → `PasarelaNoDisponibleException`), con DTOs propios en `bancocordillera/dto`.
+  - `BancoCordilleraSimuladoAdapter` en memoria (`ConcurrentHashMap` por referencia; rechaza referencias repetidas; el GET devuelve `exitosa`). El modo se elige con `BancoConfig` según `banco.modo` (`simulado` o `http`).
+  - **(si sobra tiempo)**: el simulador con una tasa de 503 configurable.
+- **P**: `ReembolsoR2dbcRepository.findPagosPendientes(limite)` con `@Query … WHERE estado='pago_en_proceso' ORDER BY actualizado_en LIMIT :limite` (usa `idx_reembolso_estado`).
+- Criterios (prueba del caso de uso):
+  - Dado RE-7103 `pago_en_proceso` no enviado y un banco que responde `ACEPTADA("T-1")`, entonces se guarda con `pago_enviado = true`.
+  - Dado un banco que lanza `PasarelaNoDisponibleException`, entonces **no** se guarda y el flujo completa sin error.
+  - Dado `REFERENCIA_REPETIDA`, entonces se marca enviado y **no** se reenvía.
+  - Dado un enviado y un banco que consulta `exitosa`, entonces `pagado`; con `rechazada / cuenta_embargada`, `pago_rechazado` con motivo; con `en_proceso`, sin guardar.
+  - Dado RE-7103, entonces la referencia enviada es `"RE7103"` y es la misma en dos intentos (`ArgumentCaptor`).
+- **Prueba de contrato (la escribe el tester en `/probar T-07`)**: `BancoCordilleraHttpAdapterContratoTest` levanta un stub con `reactor.netty.http.server.HttpServer` en puerto 0, sin librerías nuevas. Verifica:
+  - método, ruta `/pagos/v2/transferencias`, header `Idempotency-Key`, JSON con los 5 campos exactos en snake_case y `referencia_cliente` que cumple `^[A-Za-z0-9]{1,20}$`;
+  - que se parsean 202, 422 `referencia_repetida`/`datos_invalidos`, la lista del GET con `estado` y `motivo`;
+  - que 503 y un retardo mayor al timeout dan `PasarelaNoDisponibleException`.
 
-### [x] T-08 · Medición de rendimiento del POST a 8 rps (10:15 a 10:22, 7 min)
-- **Cubre:** RNF-01 y RNF-06 (y RNF-02 si sobra tiempo).
-- **Herramienta (decisión de Santiago):** no hay k6 ni Docker con acceso a `grafana/k6`, ni otra herramienta de carga instalada (verificado: k6, hey, ab, jmeter, oha y wrk no están). Se usa un **script Node.js sin dependencias** (Node ya está instalado; `fetch` nativo).
-- **Archivos:** `carga/radicar-8rps.mjs`: tasa de llegada constante (un `setInterval` de 125 ms lanza un POST sin esperar al anterior, 8/s durante 60 s = 480 solicitudes), documento distinto por iteración, monto dentro de la capacidad, token en `process.env.TOKEN`, URL en `process.env.URL` (por defecto `http://localhost:8080`). Al final ordena las latencias y muestra p50, p95, p99, máximo, tasa real y % de 201; sale con código 1 si p95 ≥ 300 ms. Se ejecuta con `node carga/radicar-8rps.mjs`.
-- **Evidencia:** salida en `docs/evidencia/rendimiento-post.txt` (p95, tasa real, % de 201).
-- **Criterio de aceptación:** dado `bootRun` con la semilla, cuando el script sostiene 8 POST/s durante 60 s, entonces p95 < 300 ms y 100 % de respuestas 201. Si falla, se registra tal cual en ADR-014 (no se oculta).
-- **Limitación aceptada:** el generador corre en la misma máquina que la API y MySQL; mide latencia cliente a servidor en local, no la red de agencia.
-- *Si sobra tiempo:* el mismo script con `MODO=get` para el GET (p95 < 150 ms).
-- **Commit:** `test(rendimiento): medición del POST a 8 rps con script Node`.
+### T-08 Endurecimiento de logs y datos sensibles (3 min) · RNF-05
+- Revisar que ningún log incluya el request, el diagnóstico, el documento ni la cuenta: `toString` enmascarados en `RadicarReembolsoRequest`, `Diagnostico`, `Documento`, `Cuenta` y en los DTOs del banco.
+- Criterio: dado un `RadicarReembolsoRequest` con diagnóstico `M54.5`, entonces su `toString()` no contiene `M54.5`.
 
-### [x] T-09 · Documentación y entrega (10:22 a 10:42, 20 min)
-- **Cubre:** RF-06, RF-11, RF-12.
-- **Acciones:**
-  - `README.md` en la raíz: prerrequisitos, `docker compose up -d`, `JWT_SECRET`, `bootRun`, **un comando de pruebas** (`cd prueba; .\gradlew.bat test`), generar el token, ejemplos curl de POST y GET, Swagger, arquitectura en 10 líneas, supuestos (enlace a ADR-012).
-  - `docs/adr/`: transcribir ADR-001 a ADR-016 desde `docs/DECISIONES.md` (un archivo por ADR, plantilla del Anexo F), completar la **Evidencia** con los archivos, pruebas y commits reales, y escribir ADR-014 (verificación) con los resultados.
-  - Dejar `DECISIONES.md` como índice.
-  - `BITACORA.md`: hora de fin, lo que faltó y cómo lo haría.
-  - `/revisar todo` (corregir solo lo bloqueante).
-  - `CHECKLIST-ENTREGA`.
-- **Commit:** `docs: README, ADR y bitácora`.
+### T-09 Medición del endpoint más exigido (7 min) · RF-13, RNF-01, RNF-02
+- `prueba/src/test/java/com/ias/prueba/carga/MedicionRadicacion.java` es una clase `main`, no un test: así no corre con `test`. La ejecuta la tarea Gradle `medirRadicacion` (`JavaExec` sobre `sourceSets.test.runtimeClasspath`).
+- Con la app arriba: **6 radicaciones/s durante 60 s** (360 peticiones, CUFE aleatorios, R-201…R-206 rotando, servicio 2026-12-01). Luego GET por id a 20/s durante 30 s.
+- Imprime p50, p95, p99, máximo y errores; la salida se guarda en `docs/evidencia/medicion-radicacion.txt`.
+- Criterio: POST con p95 < 3000 ms y GET con p95 < 300 ms. Si no se cumple, se documenta en RIESGOS.
 
-### T-10 · CRED-202 pantalla «Radicar libranza» — **RECORTADA (decisión de Santiago, 2026-12-14)**
-- **Cubre:** RF-10, RNF-07. **No se implementa:** solo back-end. ADR-013 la declara no hecha y describe, con esta propuesta, cómo se haría. El tiempo liberado va a pruebas, rendimiento y documentación.
-- **Propuesta que se documenta en ADR-013 (no se construye):** una sola página estática en `src/main/resources/static/` (HTML + JS sin framework, mismo origen, sin CORS):
-  - `<label>` en cada campo; plazo con `<input type="number" min=12 max=72>`, operable con teclado.
-  - Montos normalizados quitando `$`, espacios y puntos.
-  - Errores del 400 asociados al campo con `aria-describedby` y una región `aria-live`.
-  - Token y datos **solo en memoria** (nada en `localStorage`/`sessionStorage`).
-  - «Nueva atención» y 5 minutos de inactividad hacen `form.reset()`, limpian el resultado y borran las variables.
-  - Documento y celular enmascarados en el resultado.
-  - Pruebas: unitarias de la normalización de montos y revisión automática con `npx @axe-core/cli http://localhost:8080`.
-- Requiere `permitAll` para `/` e `/index.html` en la cadena de seguridad.
+### T-10 Documentación y entrega (20 min, documentador)
+- **INCIDENTE.md puede empezar en paralelo desde T-03**: ANALISIS §10 ya tiene la línea de tiempo y la causa.
+- README.md, DECISIONES.md (**plantilla de la sección 8 del enunciado**: Inicio 19:37 / Fin de la Parte 1 / Fin; Supuestos S-xx; D-xx a partir de los ADR; qué se probó y qué no), RIESGOS.md, GUIA-EXTENSION.md (GET /asegurados/{asegurado}/reembolsos paginado con `page`/`size` ≤ 100, índice `(asegurado, fecha_radicacion)` por migración V4, el mismo control de acceso y el enmascarado).
+- `postman/reembolsos.postman_collection.json`: sin carpeta de login (ADR-004). Variables `baseUrl` y `usuario_*`; carpetas por endpoint con caso feliz y cada código de la tabla 1.5; el 201 guarda `reembolso`.
 
----
+## 3. Orden y presupuesto
+| Orden | Tarea | Min | Hora meta | Parte |
+|---|---|---|---|---|
+| 1 | T-01 Esqueleto | 10 | 20:00 | 1 |
+| 2 | T-02 Migraciones | 6 | 20:06 | 1 |
+| 3 | T-03 Dominio | 15 | 20:21 | 1 |
+| 4 | T-04 Radicar | 15 | 20:36 | 1 |
+| — | /probar T-01…T-04 | 8 | 20:44 | 1 → **fin de la Parte 1** |
+| 5 | T-05 Consultar | 8 | 20:52 | 1/2 |
+| 6 | T-06 Revisión | 8 | 21:00 | 1 |
+| 7 | T-07 Pago + contrato | 13 | 21:13 | 2 |
+| 8 | T-08 Logs | 3 | 21:16 | 2 |
+| 9 | T-09 Medición (si sobra tiempo; si no, se mide solo el POST con 60 peticiones) | 5 | 21:20 | 3 |
+| 10 | T-10 Documentación y entrega (INCIDENTE adelantado en paralelo) | 17 | 21:37 | 3 |
 
-## 4. Orden y presupuesto
-| # | Bloque | Inicio | Fin | Min | Hito |
-|---|---|---|---|---|---|
-| 0 | Lectura y plan (este documento) + confirmación de Santiago | 08:45 | 08:58 | 13 | Plan confirmado |
-| T-01 | Esqueleto, configuración y errores | 08:58 | 09:08 | 10 | BITACORA: hora de inicio |
-| T-02 | Dominio: simulación | 09:08 | 09:20 | 12 | Ejemplo 724.042 en verde |
-| T-03 | Persistencia y semilla | 09:20 | 09:30 | 10 | Flyway aplica |
-| T-04 | Radicar POST de punta a punta | 09:30 | 09:42 | 12 | Gherkin 1 a 3 |
-| T-05 | Seguridad JWT | 09:42 | 09:50 | 8 | 401 / 403 |
-| T-06 | Consultar GET | 09:50 | 10:00 | 10 | **CRED-201 cerrado (BITACORA)** |
-| T-07 | CRED-203 | 10:00 | 10:15 | 15 | Tres documentos |
-| T-08 | Script Node a 8 rps | 10:15 | 10:22 | 7 | Evidencia de rendimiento |
-| T-09 | ADR, README, BITACORA, revisión, entrega | 10:22 | 10:42 | 20 | **BITACORA: hora de fin** |
-| — | Holgura | 10:42 | 10:45 | 3 | — |
-| T-10 | CRED-202 | — | — | 0 | **Recortada**: solo back-end (ADR-013) |
+**Total: ~103 min de 107 disponibles.** El margen es mínimo: la revisión (`/revisar todo`) tiene que hacerse corta y en paralelo con la documentación.
 
-> Nota 09:10: la confirmación del plan terminó ~12 min después de lo previsto (08:58). El retraso se absorbe con la holgura y el tiempo que liberó recortar T-10.
-
-**Recorte si el tiempo se va:** primero el GET de T-08, luego la prueba de la cadena de seguridad de T-05. **Nunca** se recorta T-06 (Gherkin 4, el aislamiento, es el corazón del incidente) ni T-07 (prioridad 2 del enunciado). Si a las 10:00 CRED-201 no está cerrado, T-07 se reduce a 10 min usando el contenido de esta sección y T-08 se intenta igual (es verificación mínima obligatoria).
+**Recortes, en este orden, si a las 21:05 no ha terminado T-06:**
+1. Simulador con fallos aleatorios.
+2. Medir el GET.
+3. Errores menos críticos de Postman.
+4. Adaptador HTTP del banco (queda solo el simulado, sin prueba de contrato). Último recurso: es un entregable de la Parte 2.
