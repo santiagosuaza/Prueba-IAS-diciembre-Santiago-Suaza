@@ -15,4 +15,14 @@ public record Pago(boolean enviado, Optional<String> idTransferencia, Optional<S
     public static Pago pendiente() {
         return new Pago(false, Optional.empty(), Optional.empty());
     }
+
+    /** RN-15: el banco ya tiene la transferencia (202, o 422 referencia_repetida sin id); ya no se reenvía. */
+    public static Pago enviado(Optional<String> idTransferencia) {
+        return new Pago(true, idTransferencia, Optional.empty());
+    }
+
+    /** RN-17: copia con el id que reporta la conciliación (si el envío no lo trajo) y el motivo de rechazo. */
+    public Pago conciliado(String id, Optional<String> motivo) {
+        return new Pago(true, idTransferencia.or(() -> Optional.of(id)), motivo);
+    }
 }

@@ -183,3 +183,14 @@ Inicio: **19:37** (2026-12-14) · Fin de la Parte 1: _pendiente_ · Fin: _pendie
   5. El GET muestra siempre el bloque `pago` con `cuenta_destino` enmascarada y `tipo_cuenta` (criterio de T-05 sobre RE-7102); `referencia_cliente` solo si hay valor a pagar.
   6. `referenciaCliente()` y `requierePago()` de `Reembolso` se adelantaron de T-07 a T-05 porque el GET los usa.
 - **Por qué:** cumplir la tabla de códigos de ANALISIS (401 antes que 400) y los límites de tamaño de CRITERIOS §9 sin cambiar el contrato.
+
+### ADR-023 Ajustes de implementación en T-07 (desarrollador, 20:27)
+- **Tema:** diseño
+- **Decisión:**
+  1. En lugar de `marcarEnviado`, `conciliar` y `rechazarPago` en `Reembolso` (PLAN T-07), la respuesta del banco produce un `CambioPago(estado, pago)` (`ResultadoEnvio.cambioPago()`, `TransferenciaConsultada.cambioPago(pagoActual)`) y `CambioPago.aplicarA(reembolso)` exige `pago_en_proceso` (si no, `ConflictoException`) y devuelve la copia. Mismo patrón que `ResolucionRevision` (ADR-022): `Reembolso` ya tenía 10 métodos.
+  2. `ProcesarPagosPendientesUseCase` **no** lleva `@Transactional`, a propósito: nunca se llama al banco dentro de una transacción de BD (ADR-005). Cada reembolso se guarda solo, con su `@Version`.
+  3. Además de `PasarelaNoDisponibleException` (WARN), cualquier otro error de un reembolso (p. ej. conflicto de versión con otro pod) se registra en ERROR y el lote sigue con el siguiente; el siguiente ciclo lo reintenta con la misma referencia.
+  4. El adaptador del banco se elige con `@ConditionalOnProperty(banco.modo)` en `BancoConfig` (`simulado` por defecto, `http`). `BancoCordilleraHttpAdapter` recibe el `WebClient` y el timeout por constructor, para que la prueba de contrato lo apunte a un stub.
+  5. Respuestas del banco distintas de 202/422 (POST) o 2xx (GET), un estado desconocido o un JSON ilegible se tratan como banco no disponible (reintento), no como rechazo.
+  6. Si el GET de conciliación no devuelve transferencias, el reembolso queda igual (se vuelve a consultar). Se usa la primera transferencia de la lista: con la referencia única (RN-15) el banco tiene a lo sumo una.
+- **Por qué:** límites de CRITERIOS §9, RN-15/RN-16 (nunca duplicar y nunca bloquear la decisión por el banco) y probar el adaptador sin librerías nuevas.

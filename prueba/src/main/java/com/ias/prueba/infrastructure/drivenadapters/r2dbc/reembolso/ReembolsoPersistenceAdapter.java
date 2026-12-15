@@ -7,6 +7,7 @@ import com.ias.prueba.domain.model.reembolso.gateways.ReembolsoRepository;
 import com.ias.prueba.infrastructure.drivenadapters.r2dbc.reembolso.mapper.ReembolsoPersistenceMapper;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Repository;
+import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 /** Implementa el puerto del reembolso; siempre devuelve dominio, nunca la entidad. */
@@ -46,5 +47,10 @@ public class ReembolsoPersistenceAdapter implements ReembolsoRepository {
     public Mono<Reembolso> buscarPorIdempotencia(String codigoAsegurado, String idempotencyKey) {
         return repositorio.findByAseguradoAndIdempotencyKey(codigoAsegurado, idempotencyKey)
                 .map(ReembolsoPersistenceMapper::aDominio);
+    }
+
+    @Override
+    public Flux<Reembolso> buscarPagosPendientes(int limite) {
+        return repositorio.findPagosPendientes(limite).map(ReembolsoPersistenceMapper::aDominio);
     }
 }

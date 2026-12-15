@@ -2,6 +2,7 @@ package com.ias.prueba.domain.model.reembolso.gateways;
 
 import com.ias.prueba.domain.model.reembolso.Cufe;
 import com.ias.prueba.domain.model.reembolso.Reembolso;
+import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 /** Puerto de salida del reembolso. */
@@ -17,4 +18,7 @@ public interface ReembolsoRepository {
 
     /** RN-14: reembolso ya creado por el mismo asegurado con la misma Idempotency-Key. */
     Mono<Reembolso> buscarPorIdempotencia(String codigoAsegurado, String idempotencyKey);
+
+    /** RF-07: reembolsos pago_en_proceso, los que llevan más tiempo sin cambios primero. */
+    Flux<Reembolso> buscarPagosPendientes(int limite);
 }

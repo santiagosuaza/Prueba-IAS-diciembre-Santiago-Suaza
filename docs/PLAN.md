@@ -321,7 +321,7 @@ Leyenda de capas: **D** dominio · **A** aplicación · **W** web · **P** persi
 - **W**: `ReembolsoController.revisar`, `ResolverRevisionRequest`, mapper.
 - Criterios: tabla de revisión de ANALISIS §4.1. Aprobar 150.000 da `cerrado_sin_pago` con consumido de R-206 en 150.000; negar da `negado`; 200.000 da 422; RE-7103 da 409; operaciones da 403; RE-9999 da 404; un body sin `motivo` da 400.
 
-### T-07 Pago resiliente y conciliación (13 min) · RF-07, RF-08, RN-15, RN-16, RN-17
+### [x] T-07 Pago resiliente y conciliación (13 min) · RF-07, RF-08, RN-15, RN-16, RN-17
 - **D**: `pago/*` y `BancoPagosGateway`; métodos de `Reembolso`: `marcarEnviado`, `conciliar`, `rechazarPago`, `referenciaCliente`.
 - **A**: `ProcesarPagosPendientesUseCase.ejecutar(): Mono<Long>` (cantidad procesada):
   - `reembolsos.buscarPagosPendientes(lote)` (estado `pago_en_proceso`, orden por `actualizado_en`), luego `.delayElements(pausa)` + `concatMap(this::procesar)`, que es secuencial y no supera ~4 req/s.
