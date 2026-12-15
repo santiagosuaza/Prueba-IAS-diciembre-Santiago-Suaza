@@ -1,0 +1,1132 @@
+{
+  "info": {
+    "name": "Reembolsos — Pulso Seguros de Salud",
+    "description": "Servicio de reembolsos (DS-BE-20261119-a8nv). Autenticación simulada con el encabezado X-Usuario (rol:codigo), sin login: el rol se elige con las variables de colección. Importar → No environment → ejecutar las carpetas en orden. La carpeta 3 modifica RE-7107: úsela sobre una base de pruebas.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "1. POST /reembolsos (radicar)",
+      "item": [
+        {
+          "name": "201 Radicar factura nueva (R-201)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Usuario",
+                "value": "{{usuario_asegurado}}"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempotency_key}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/reembolsos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "reembolsos"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"asegurado\": \"R-201\",\n  \"cufe\": \"{{cufe}}\",\n  \"nit_prestador\": \"901118274-5\",\n  \"cups\": \"890202\",\n  \"cantidad\": 1,\n  \"diagnostico\": \"M54.5\",\n  \"fecha_servicio\": \"2026-12-01\",\n  \"fecha_factura\": \"2026-12-01\",\n  \"valor_pagado\": 200000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Valores esperados con el deducible de R-201 agotado (400.000 tras los datos de 4.1): reconocido min(200.000; 180.000) = 180.000, deducible 0, coaseguro 20 % = 36.000, a pagar 144.000."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// CUFE e Idempotency-Key nuevos en cada ejecución (16 hexadecimales en minúsculas, S-01)",
+                  "let cufe = ''; for (let i = 0; i < 16; i++) { cufe += Math.floor(Math.random() * 16).toString(16); }",
+                  "pm.collectionVariables.set('cufe', cufe);",
+                  "pm.collectionVariables.set('idempotency_key', 'postman-' + Date.now());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                  "const r = pm.response.json();",
+                  "pm.test('liquidación de R-201 con deducible agotado: 180000 / 0 / 36000 / 144000', () => {",
+                  "  pm.expect(r.decision).to.eql('aprobado');",
+                  "  pm.expect(r.valor_reconocido).to.eql(180000);",
+                  "  pm.expect(r.deducible_aplicado).to.eql(0);",
+                  "  pm.expect(r.coaseguro).to.eql(36000);",
+                  "  pm.expect(r.valor_a_pagar).to.eql(144000);",
+                  "  pm.expect(r.estado).to.eql('pago_en_proceso');",
+                  "});",
+                  "pm.test('Location del reembolso creado', () => pm.expect(pm.response.headers.get('Location')).to.eql('/reembolsos/' + r.reembolso));",
+                  "pm.collectionVariables.set('codigo_reembolso', r.reembolso);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "200 Reenvío con la misma Idempotency-Key",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Usuario",
+                "value": "{{usuario_asegurado}}"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempotency_key}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/reembolsos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "reembolsos"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"asegurado\": \"R-201\",\n  \"cufe\": \"{{cufe}}\",\n  \"nit_prestador\": \"901118274-5\",\n  \"cups\": \"890202\",\n  \"cantidad\": 1,\n  \"diagnostico\": \"M54.5\",\n  \"fecha_servicio\": \"2026-12-01\",\n  \"fecha_factura\": \"2026-12-01\",\n  \"valor_pagado\": 200000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('devuelve el mismo reembolso', () => pm.expect(pm.response.json().reembolso).to.eql(pm.collectionVariables.get('codigo_reembolso')));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "409 Misma factura con el CUFE en mayúsculas y otra clave",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Usuario",
+                "value": "{{usuario_asegurado}}"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempotency_key}}-otra"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/reembolsos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "reembolsos"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"asegurado\": \"R-201\",\n  \"cufe\": \"{{cufe_mayusculas}}\",\n  \"nit_prestador\": \"901118274-5\",\n  \"cups\": \"890202\",\n  \"cantidad\": 1,\n  \"diagnostico\": \"M54.5\",\n  \"fecha_servicio\": \"2026-12-01\",\n  \"fecha_factura\": \"2026-12-01\",\n  \"valor_pagado\": 200000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('cufe_mayusculas', pm.collectionVariables.get('cufe').toUpperCase());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 409', () => pm.response.to.have.status(409));",
+                  "pm.test('codigo FACTURA_REPETIDA', () => pm.expect(pm.response.json().codigo).to.eql('FACTURA_REPETIDA'));",
+                  "pm.test('indica el reembolso existente', () => pm.expect(pm.response.json().reembolso_existente).to.eql(pm.collectionVariables.get('codigo_reembolso')));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "409 CUFE de RE-7103 radicado otra vez en mayúsculas",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Usuario",
+                "value": "{{usuario_asegurado}}"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "postman-7103-{{$timestamp}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/reembolsos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "reembolsos"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"asegurado\": \"R-201\",\n  \"cufe\": \"B7E05C19D4A28F60\",\n  \"nit_prestador\": \"830097145-2\",\n  \"cups\": \"883512\",\n  \"cantidad\": 1,\n  \"diagnostico\": \"M23.2\",\n  \"fecha_servicio\": \"2026-10-28\",\n  \"fecha_factura\": \"2026-10-29\",\n  \"valor_pagado\": 1200000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 409', () => pm.response.to.have.status(409));",
+                  "pm.test('codigo FACTURA_REPETIDA', () => pm.expect(pm.response.json().codigo).to.eql('FACTURA_REPETIDA'));",
+                  "pm.test('reembolso_existente RE-7103', () => pm.expect(pm.response.json().reembolso_existente).to.eql('RE-7103'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "409 Misma Idempotency-Key con otra factura",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Usuario",
+                "value": "{{usuario_asegurado}}"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempotency_key}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/reembolsos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "reembolsos"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"asegurado\": \"R-201\",\n  \"cufe\": \"ffffeeeeddddcccc\",\n  \"nit_prestador\": \"901118274-5\",\n  \"cups\": \"890202\",\n  \"cantidad\": 1,\n  \"diagnostico\": \"M54.5\",\n  \"fecha_servicio\": \"2026-12-01\",\n  \"fecha_factura\": \"2026-12-01\",\n  \"valor_pagado\": 200000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 409', () => pm.response.to.have.status(409));",
+                  "pm.test('codigo IDEMPOTENCY_KEY_REUTILIZADA', () => pm.expect(pm.response.json().codigo).to.eql('IDEMPOTENCY_KEY_REUTILIZADA'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "400 Cantidad en cero",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Usuario",
+                "value": "{{usuario_asegurado}}"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "postman-400-{{$timestamp}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/reembolsos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "reembolsos"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"asegurado\": \"R-201\",\n  \"cufe\": \"{{cufe}}\",\n  \"nit_prestador\": \"901118274-5\",\n  \"cups\": \"890202\",\n  \"cantidad\": 0,\n  \"diagnostico\": \"M54.5\",\n  \"fecha_servicio\": \"2026-12-01\",\n  \"fecha_factura\": \"2026-12-01\",\n  \"valor_pagado\": 200000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 400', () => pm.response.to.have.status(400));",
+                  "pm.test('error en el campo cantidad', () => pm.expect(pm.response.json().errores.map(e => e.campo)).to.include('cantidad'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "400 Sin Idempotency-Key",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Usuario",
+                "value": "{{usuario_asegurado}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/reembolsos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "reembolsos"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"asegurado\": \"R-201\",\n  \"cufe\": \"{{cufe}}\",\n  \"nit_prestador\": \"901118274-5\",\n  \"cups\": \"890202\",\n  \"cantidad\": 1,\n  \"diagnostico\": \"M54.5\",\n  \"fecha_servicio\": \"2026-12-01\",\n  \"fecha_factura\": \"2026-12-01\",\n  \"valor_pagado\": 200000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "401 Sin X-Usuario",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "postman-401"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/reembolsos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "reembolsos"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"asegurado\": \"R-201\",\n  \"cufe\": \"{{cufe}}\",\n  \"nit_prestador\": \"901118274-5\",\n  \"cups\": \"890202\",\n  \"cantidad\": 1,\n  \"diagnostico\": \"M54.5\",\n  \"fecha_servicio\": \"2026-12-01\",\n  \"fecha_factura\": \"2026-12-01\",\n  \"valor_pagado\": 200000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 401', () => pm.response.to.have.status(401));",
+                  "pm.test('codigo NO_AUTENTICADO', () => pm.expect(pm.response.json().codigo).to.eql('NO_AUTENTICADO'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "403 Un asegurado radica para otro",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Usuario",
+                "value": "{{usuario_otro_asegurado}}"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "postman-403-{{$timestamp}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/reembolsos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "reembolsos"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"asegurado\": \"R-201\",\n  \"cufe\": \"{{cufe}}\",\n  \"nit_prestador\": \"901118274-5\",\n  \"cups\": \"890202\",\n  \"cantidad\": 1,\n  \"diagnostico\": \"M54.5\",\n  \"fecha_servicio\": \"2026-12-01\",\n  \"fecha_factura\": \"2026-12-01\",\n  \"valor_pagado\": 200000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 403', () => pm.response.to.have.status(403));",
+                  "pm.test('codigo ACCESO_DENEGADO', () => pm.expect(pm.response.json().codigo).to.eql('ACCESO_DENEGADO'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "403 Un auditor intenta radicar",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Usuario",
+                "value": "{{usuario_auditor}}"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "postman-403b-{{$timestamp}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/reembolsos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "reembolsos"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"asegurado\": \"R-201\",\n  \"cufe\": \"{{cufe}}\",\n  \"nit_prestador\": \"901118274-5\",\n  \"cups\": \"890202\",\n  \"cantidad\": 1,\n  \"diagnostico\": \"M54.5\",\n  \"fecha_servicio\": \"2026-12-01\",\n  \"fecha_factura\": \"2026-12-01\",\n  \"valor_pagado\": 200000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 403', () => pm.response.to.have.status(403));",
+                  "pm.test('codigo ACCESO_DENEGADO', () => pm.expect(pm.response.json().codigo).to.eql('ACCESO_DENEGADO'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "404 Asegurado inexistente (R-999 para sí mismo)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Usuario",
+                "value": "asegurado:R-999"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "postman-404-{{$timestamp}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/reembolsos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "reembolsos"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"asegurado\": \"R-999\",\n  \"cufe\": \"{{cufe}}\",\n  \"nit_prestador\": \"901118274-5\",\n  \"cups\": \"890202\",\n  \"cantidad\": 1,\n  \"diagnostico\": \"M54.5\",\n  \"fecha_servicio\": \"2026-12-01\",\n  \"fecha_factura\": \"2026-12-01\",\n  \"valor_pagado\": 200000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 404', () => pm.response.to.have.status(404));",
+                  "pm.test('codigo ASEGURADO_NO_ENCONTRADO', () => pm.expect(pm.response.json().codigo).to.eql('ASEGURADO_NO_ENCONTRADO'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "2. GET /reembolsos/{reembolso} (consultar)",
+      "item": [
+        {
+          "name": "200 El dueño consulta el reembolso creado",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Usuario",
+                "value": "{{usuario_asegurado}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/reembolsos/{{codigo_reembolso}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "reembolsos",
+                "{{codigo_reembolso}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "pm.test('el dueño ve el diagnóstico', () => pm.expect(r.diagnostico).to.eql('M54.5'));",
+                  "pm.test('referencia_cliente fija RE<id>', () => pm.expect(r.pago.referencia_cliente).to.eql(r.reembolso.replace('-', '')));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "200 Operaciones consulta RE-7102 (sin diagnóstico, enmascarado)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Usuario",
+                "value": "{{usuario_operaciones}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/reembolsos/RE-7102",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "reembolsos",
+                "RE-7102"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "pm.test('sin diagnóstico', () => pm.expect(r).to.not.have.property('diagnostico'));",
+                  "pm.test('documento y cuenta con los últimos 4', () => { pm.expect(r.documento).to.eql('******4128'); pm.expect(r.pago.cuenta_destino).to.eql('******9031'); });",
+                  "pm.test('liquidación de 4.1: 180000 / 180000 / 0 / 0, cerrado_sin_pago', () => { pm.expect(r.liquidacion.valor_reconocido).to.eql(180000); pm.expect(r.liquidacion.deducible_aplicado).to.eql(180000); pm.expect(r.liquidacion.valor_a_pagar).to.eql(0); pm.expect(r.estado).to.eql('cerrado_sin_pago'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "200 Auditor consulta RE-7102 (con diagnóstico)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Usuario",
+                "value": "{{usuario_auditor}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/reembolsos/RE-7102",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "reembolsos",
+                "RE-7102"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('ve el diagnóstico M54.5', () => pm.expect(pm.response.json().diagnostico).to.eql('M54.5'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "404 Un asegurado consulta un reembolso ajeno",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Usuario",
+                "value": "{{usuario_otro_asegurado}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/reembolsos/RE-7102",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "reembolsos",
+                "RE-7102"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 404', () => pm.response.to.have.status(404));",
+                  "pm.test('codigo REEMBOLSO_NO_ENCONTRADO', () => pm.expect(pm.response.json().codigo).to.eql('REEMBOLSO_NO_ENCONTRADO'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "404 Reembolso inexistente",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Usuario",
+                "value": "{{usuario_auditor}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/reembolsos/RE-9999",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "reembolsos",
+                "RE-9999"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 404', () => pm.response.to.have.status(404));",
+                  "pm.test('codigo REEMBOLSO_NO_ENCONTRADO', () => pm.expect(pm.response.json().codigo).to.eql('REEMBOLSO_NO_ENCONTRADO'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "401 Sin X-Usuario",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/reembolsos/RE-7102",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "reembolsos",
+                "RE-7102"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 401', () => pm.response.to.have.status(401));",
+                  "pm.test('codigo NO_AUTENTICADO', () => pm.expect(pm.response.json().codigo).to.eql('NO_AUTENTICADO'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "3. POST /reembolsos/{reembolso}/revision (auditor)",
+      "item": [
+        {
+          "name": "403 Operaciones intenta resolver",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Usuario",
+                "value": "{{usuario_operaciones}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/reembolsos/RE-7107/revision",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "reembolsos",
+                "RE-7107",
+                "revision"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"decision\": \"negar\",\n  \"motivo\": \"sin soporte clinico\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 403', () => pm.response.to.have.status(403));",
+                  "pm.test('codigo ACCESO_DENEGADO', () => pm.expect(pm.response.json().codigo).to.eql('ACCESO_DENEGADO'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "404 Reembolso inexistente",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Usuario",
+                "value": "{{usuario_auditor}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/reembolsos/RE-9999/revision",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "reembolsos",
+                "RE-9999",
+                "revision"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"decision\": \"negar\",\n  \"motivo\": \"sin soporte clinico\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 404', () => pm.response.to.have.status(404));",
+                  "pm.test('codigo REEMBOLSO_NO_ENCONTRADO', () => pm.expect(pm.response.json().codigo).to.eql('REEMBOLSO_NO_ENCONTRADO'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "409 RE-7103 no está en revisión",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Usuario",
+                "value": "{{usuario_auditor}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/reembolsos/RE-7103/revision",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "reembolsos",
+                "RE-7103",
+                "revision"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"decision\": \"negar\",\n  \"motivo\": \"sin soporte clinico\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 409', () => pm.response.to.have.status(409));",
+                  "pm.test('codigo REEMBOLSO_NO_EN_REVISION', () => pm.expect(pm.response.json().codigo).to.eql('REEMBOLSO_NO_EN_REVISION'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "400 Sin motivo",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Usuario",
+                "value": "{{usuario_auditor}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/reembolsos/RE-7107/revision",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "reembolsos",
+                "RE-7107",
+                "revision"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"decision\": \"negar\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 400', () => pm.response.to.have.status(400));",
+                  "pm.test('error en el campo motivo', () => pm.expect(pm.response.json().errores.map(e => e.campo)).to.include('motivo'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "422 Aprobar RE-7107 por más de lo pagado (200000 > 180000)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Usuario",
+                "value": "{{usuario_auditor}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/reembolsos/RE-7107/revision",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "reembolsos",
+                "RE-7107",
+                "revision"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"decision\": \"aprobar\",\n  \"valor_reconocido\": 200000,\n  \"motivo\": \"pertinente\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Requiere RE-7107 en_revision (datos de 4.1 recién cargados). Si ya se resolvió, responde 409."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 422', () => pm.response.to.have.status(422));",
+                  "pm.test('codigo VALOR_RECONOCIDO_INVALIDO', () => pm.expect(pm.response.json().codigo).to.eql('VALOR_RECONOCIDO_INVALIDO'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "200 Aprobar RE-7107 por 150000",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Usuario",
+                "value": "{{usuario_auditor}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/reembolsos/RE-7107/revision",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "reembolsos",
+                "RE-7107",
+                "revision"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"decision\": \"aprobar\",\n  \"valor_reconocido\": 150000,\n  \"motivo\": \"pertinente\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Solo funciona una vez sobre los datos de 4.1 recién cargados (cambia la base). La segunda vez responde 409 REEMBOLSO_NO_EN_REVISION."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "pm.test('R-206 plus: deducible 150000, coaseguro 0, a pagar 0, cerrado_sin_pago', () => { pm.expect(r.decision).to.eql('aprobado'); pm.expect(r.valor_reconocido).to.eql(150000); pm.expect(r.deducible_aplicado).to.eql(150000); pm.expect(r.coaseguro).to.eql(0); pm.expect(r.valor_a_pagar).to.eql(0); pm.expect(r.estado).to.eql('cerrado_sin_pago'); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8080"
+    },
+    {
+      "key": "usuario_asegurado",
+      "value": "asegurado:R-201"
+    },
+    {
+      "key": "usuario_otro_asegurado",
+      "value": "asegurado:R-202"
+    },
+    {
+      "key": "usuario_auditor",
+      "value": "auditor:AM-07"
+    },
+    {
+      "key": "usuario_operaciones",
+      "value": "operaciones:OP-02"
+    },
+    {
+      "key": "cufe",
+      "value": ""
+    },
+    {
+      "key": "cufe_mayusculas",
+      "value": ""
+    },
+    {
+      "key": "idempotency_key",
+      "value": ""
+    },
+    {
+      "key": "codigo_reembolso",
+      "value": ""
+    }
+  ]
+}
