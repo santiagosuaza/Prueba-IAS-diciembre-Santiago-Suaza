@@ -103,3 +103,186 @@ Después del 409 y del 403: `SELECT COUNT(*)` da 9 filas (no se creó ninguna) y
 Ninguna respuesta de error trae stacktrace, nombres de clase ni mensajes SQL.
 
 **No verificado aquí:** la migración sobre una BD vacía en esta sesión. `app_test` ya estaba migrada a las 20:00:01 por otra instancia (lo prueba `installed_on`). Crear una BD nueva requería permisos de root, y no se hizo.
+
+## Lote T-04 a T-06 (2026-12-14, 20:18 a 20:30)
+
+### 1. Pruebas unitarias (`./gradlew test` desde `prueba/`)
+
+`BUILD SUCCESSFUL`: 239 pruebas, 0 fallidas, 0 omitidas (67 nuevas en este lote).
+
+| Clase de prueba (nueva) | Capa | Pruebas |
+|---|---|---|
+| `RadicarReembolsoUseCaseTest` | Caso de uso T-04 | 8 |
+| `ConsultarReembolsoUseCaseTest` | Caso de uso T-05 | 6 |
+| `ResolverRevisionUseCaseTest` | Caso de uso T-06 | 7 |
+| `ResolucionRevisionTest` | Dominio T-06 (RN-13, RN-10) | 8 |
+| `ReembolsoControllerTest` | Controller T-04..T-06 (`WebTestClient.bindToController`) | 19 |
+| `ReembolsoRestMapperTest` | Mapper REST y DTO (`ignoreUnknown`) | 10 |
+| `ReembolsoPersistenceAdapterTest` | Adaptador R2DBC | 5 |
+| `ReembolsoPersistenceMapperTest` | Mapper de persistencia | 4 |
+
+### 2. Verificación manual (compensa R5)
+
+App en `:8091` (`DB_NAME=app_t04`, BD nueva migrada con Flyway V1..V3, datos de 4.1 sin tocar en `app`).
+Ninguna respuesta de error trae stacktrace ni mensaje técnico; el log no tiene líneas `ERROR`.
+Nota: RE-7103 aparece `pagado` con `id_transferencia` `SIM-2` porque el procesador de pagos simulado (T-07, en curso) ya corrió.
+
+#### 1. Camino feliz: R-202 radica (con campo desconocido) -> 201
+```
+curl -i -X POST /reembolsos -H Content-Type:application/json -H X-Usuario: asegurado:R-202 -H Idempotency-Key: man-1 -d {"asegurado":"R-202","cufe":"aa11bb22cc33dd44","cups":"883512","valor_pagado":1200000,"nit_prestador":"830097145-2","cantidad":1,"diagnostico":"M23.2","fecha_servicio":"2026-12-01","fecha_factura":"2026-12-01","campo_desconocido":"x"}
+HTTP/1.1 201 Created
+Location: /reembolsos/RE-7109
+Content-Type: application/json
+Content-Length: 187
+
+{"reembolso":"RE-7109","decision":"aprobado","motivo":"cubierto","valor_reconocido":950000,"deducible_aplicado":200000,"coaseguro":75000,"valor_a_pagar":675000,"estado":"pago_en_proceso"}
+-> HTTP 201 http://localhost:8091/reembolsos/RE-7109
+```
+#### 2. Reenvio misma clave y misma factura -> 200 mismo reembolso
+```
+curl -X POST /reembolsos -H Content-Type:application/json -H X-Usuario: asegurado:R-202 -H Idempotency-Key: man-1 -d {"asegurado":"R-202","cufe":"aa11bb22cc33dd44","cups":"883512","valor_pagado":1200000,"nit_prestador":"830097145-2","cantidad":1,"diagnostico":"M23.2","fecha_servicio":"2026-12-01","fecha_factura":"2026-12-01","campo_desconocido":"x"}
+{"reembolso":"RE-7109","decision":"aprobado","motivo":"cubierto","valor_reconocido":950000,"deducible_aplicado":200000,"coaseguro":75000,"valor_a_pagar":675000,"estado":"pago_en_proceso"}
+-> HTTP 200 
+```
+#### 3. Misma clave con otro CUFE -> 409 IDEMPOTENCY_KEY_REUTILIZADA
+```
+curl -X POST /reembolsos -H Content-Type:application/json -H X-Usuario: asegurado:R-202 -H Idempotency-Key: man-1 -d {"asegurado":"R-202","cufe":"ee55ff66aa77bb88","cups":"883512","valor_pagado":1200000,"nit_prestador":"830097145-2","cantidad":1,"diagnostico":"M23.2","fecha_servicio":"2026-12-01","fecha_factura":"2026-12-01","campo_desconocido":"x"}
+{"detail":"La Idempotency-Key ya se usó con otra factura","status":409,"title":"Conflicto","codigo":"IDEMPOTENCY_KEY_REUTILIZADA"}
+-> HTTP 409 
+```
+#### 4. CUFE de RE-7103 con clave nueva -> 409 FACTURA_REPETIDA
+```
+curl -X POST /reembolsos -H Content-Type:application/json -H X-Usuario: asegurado:R-201 -H Idempotency-Key: man-2 -d {"asegurado":"R-201","cufe":"b7e05c19d4a28f60","cups":"883512","valor_pagado":1200000,"nit_prestador":"830097145-2","cantidad":1,"diagnostico":"M23.2","fecha_servicio":"2026-12-01","fecha_factura":"2026-12-01"}
+{"detail":"La factura ya fue radicada","status":409,"title":"Factura repetida","codigo":"FACTURA_REPETIDA","reembolso_existente":"RE-7103"}
+-> HTTP 409 
+```
+#### 5. Body invalido (cantidad 0) -> 400 con campo
+```
+curl -X POST /reembolsos -H Content-Type:application/json -H X-Usuario: asegurado:R-202 -H Idempotency-Key: man-3 -d {"asegurado":"R-202","cufe":"aa11bb22cc33dd44","cups":"883512","valor_pagado":1200000,"nit_prestador":"830097145-2","cantidad":0,"diagnostico":"M23.2","fecha_servicio":"2026-12-01","fecha_factura":"2026-12-01","campo_desconocido":"x"}
+{"detail":"Datos de entrada inválidos","status":400,"title":"Solicitud inválida","errores":[{"campo":"cantidad","motivo":"debe ser mayor que 0"}]}
+-> HTTP 400 
+```
+#### 6. Sin X-Usuario ni Idempotency-Key y body invalido -> 401
+```
+curl -X POST /reembolsos -H Content-Type:application/json -d {"cantidad":0}
+{"detail":"Usuario no autenticado","status":401,"title":"No autenticado","codigo":"NO_AUTENTICADO"}
+-> HTTP 401 
+```
+#### 7. R-202 radica para R-201 -> 403
+```
+curl -X POST /reembolsos -H Content-Type:application/json -H X-Usuario: asegurado:R-202 -H Idempotency-Key: man-4 -d {"asegurado":"R-201","cufe":"aa11bb22cc33dd44","cups":"883512","valor_pagado":1200000,"nit_prestador":"830097145-2","cantidad":1,"diagnostico":"M23.2","fecha_servicio":"2026-12-01","fecha_factura":"2026-12-01","campo_desconocido":"x"}
+{"detail":"No tiene permiso para esta operación","status":403,"title":"Acceso denegado","codigo":"ACCESO_DENEGADO"}
+-> HTTP 403 
+```
+#### 8. GET RE-7102 como operaciones -> 200 sin diagnostico, enmascarado
+```
+curl /reembolsos/RE-7102 -H X-Usuario: operaciones:OP-01
+{"reembolso":"RE-7102","asegurado":"R-201","documento":"******4128","cufe":"4fa2b9d01c7e6a33","nit_prestador":"901118274-5","cups":"890202","cantidad":1,"fecha_servicio":"2026-10-20","fecha_factura":"2026-10-20","fecha_radicacion":"2026-11-03","valor_pagado":250000,"decision":"aprobado","motivo":"cubierto","estado":"cerrado_sin_pago","liquidacion":{"valor_reconocido":180000,"deducible_aplicado":180000,"coaseguro":0,"valor_a_pagar":0},"pago":{"cuenta_destino":"******9031","tipo_cuenta":"ahorros"}}
+-> HTTP 200 
+```
+#### 9. GET RE-7102 como auditor -> 200 con diagnostico
+```
+curl /reembolsos/RE-7102 -H X-Usuario: auditor:A-01
+{"reembolso":"RE-7102","asegurado":"R-201","documento":"******4128","cufe":"4fa2b9d01c7e6a33","nit_prestador":"901118274-5","cups":"890202","cantidad":1,"diagnostico":"M54.5","fecha_servicio":"2026-10-20","fecha_factura":"2026-10-20","fecha_radicacion":"2026-11-03","valor_pagado":250000,"decision":"aprobado","motivo":"cubierto","estado":"cerrado_sin_pago","liquidacion":{"valor_reconocido":180000,"deducible_aplicado":180000,"coaseguro":0,"valor_a_pagar":0},"pago":{"cuenta_destino":"******9031","tipo_cuenta":"ahorros"}}
+-> HTTP 200 
+```
+#### 10. GET RE-7102 como asegurado ajeno R-202 -> 404
+```
+curl /reembolsos/RE-7102 -H X-Usuario: asegurado:R-202
+{"detail":"El reembolso no existe","status":404,"title":"No encontrado","codigo":"REEMBOLSO_NO_ENCONTRADO"}
+-> HTTP 404 
+```
+#### 11. GET RE-9999 -> 404
+```
+curl /reembolsos/RE-9999 -H X-Usuario: auditor:A-01
+{"detail":"El reembolso no existe","status":404,"title":"No encontrado","codigo":"REEMBOLSO_NO_ENCONTRADO"}
+-> HTTP 404 
+```
+#### 12. GET XX-1 -> 404
+```
+curl /reembolsos/XX-1 -H X-Usuario: auditor:A-01
+{"detail":"El reembolso no existe","status":404,"title":"No encontrado","codigo":"REEMBOLSO_NO_ENCONTRADO"}
+-> HTTP 404 
+```
+#### 13. GET sin X-Usuario -> 401
+```
+curl /reembolsos/RE-7102
+{"detail":"Usuario no autenticado","status":401,"title":"No autenticado","codigo":"NO_AUTENTICADO"}
+-> HTTP 401 
+```
+#### 14. GET RE-7103 -> referencia_cliente RE7103
+```
+curl /reembolsos/RE-7103 -H X-Usuario: asegurado:R-201
+{"reembolso":"RE-7103","asegurado":"R-201","documento":"******4128","cufe":"b7e05c19d4a28f60","nit_prestador":"830097145-2","cups":"883512","cantidad":1,"diagnostico":"M23.2","fecha_servicio":"2026-10-28","fecha_factura":"2026-10-29","fecha_radicacion":"2026-11-05","valor_pagado":1200000,"decision":"aprobado","motivo":"cubierto","estado":"pagado","liquidacion":{"valor_reconocido":950000,"deducible_aplicado":70000,"coaseguro":176000,"valor_a_pagar":704000},"pago":{"referencia_cliente":"RE7103","id_transferencia":"SIM-2","cuenta_destino":"******9031","tipo_cuenta":"ahorros"}}
+-> HTTP 200 
+```
+#### 15. GET RE-7107 -> en revision sin liquidacion
+```
+curl /reembolsos/RE-7107 -H X-Usuario: auditor:A-01
+{"reembolso":"RE-7107","asegurado":"R-206","documento":"******8452","cufe":"c63b2e94f7a0185d","nit_prestador":"830114906-4","cups":"871121","cantidad":1,"diagnostico":"J18.9","fecha_servicio":"2026-11-08","fecha_factura":"2026-11-08","fecha_radicacion":"2026-11-13","valor_pagado":180000,"decision":"en_revision","motivo":"cups_sin_tarifa","estado":"en_revision","pago":{"cuenta_destino":"******8827","tipo_cuenta":"ahorros"}}
+-> HTTP 200 
+```
+#### 16. Revision RE-7107 aprobar 200000 (> pagado) -> 422
+```
+curl -X POST /reembolsos/RE-7107/revision -H Content-Type:application/json -H X-Usuario: auditor:A-01 -d {"decision":"aprobar","valor_reconocido":200000,"motivo":"x"}
+{"detail":"Al aprobar, el valor reconocido es obligatorio y no puede superar el valor pagado","status":422,"title":"Regla de negocio","codigo":"VALOR_RECONOCIDO_INVALIDO"}
+-> HTTP 422 
+```
+#### 17. Revision aprobar sin valor -> 422
+```
+curl -X POST /reembolsos/RE-7107/revision -H Content-Type:application/json -H X-Usuario: auditor:A-01 -d {"decision":"aprobar","motivo":"x"}
+{"detail":"Al aprobar, el valor reconocido es obligatorio y no puede superar el valor pagado","status":422,"title":"Regla de negocio","codigo":"VALOR_RECONOCIDO_INVALIDO"}
+-> HTTP 422 
+```
+#### 18. Revision sin motivo -> 400
+```
+curl -X POST /reembolsos/RE-7107/revision -H Content-Type:application/json -H X-Usuario: auditor:A-01 -d {"decision":"negar"}
+{"detail":"Datos de entrada inválidos","status":400,"title":"Solicitud inválida","errores":[{"campo":"motivo","motivo":"no debe estar vacío"}]}
+-> HTTP 400 
+```
+#### 19. Revision por operaciones -> 403
+```
+curl -X POST /reembolsos/RE-7107/revision -H Content-Type:application/json -H X-Usuario: operaciones:OP-01 -d {"decision":"negar","motivo":"x"}
+{"detail":"No tiene permiso para esta operación","status":403,"title":"Acceso denegado","codigo":"ACCESO_DENEGADO"}
+-> HTTP 403 
+```
+#### 20. Revision RE-9999 -> 404
+```
+curl -X POST /reembolsos/RE-9999/revision -H Content-Type:application/json -H X-Usuario: auditor:A-01 -d {"decision":"negar","motivo":"x"}
+{"detail":"El reembolso no existe","status":404,"title":"No encontrado","codigo":"REEMBOLSO_NO_ENCONTRADO"}
+-> HTTP 404 
+```
+#### 21. Revision RE-7103 (no en revision) -> 409
+```
+curl -X POST /reembolsos/RE-7103/revision -H Content-Type:application/json -H X-Usuario: auditor:A-01 -d {"decision":"negar","motivo":"x"}
+{"detail":"El reembolso no está en revisión","status":409,"title":"Conflicto","codigo":"REEMBOLSO_NO_EN_REVISION"}
+-> HTTP 409 
+```
+#### 22. Revision RE-7107 aprobar 150000 -> 200 cerrado_sin_pago
+```
+curl -X POST /reembolsos/RE-7107/revision -H Content-Type:application/json -H X-Usuario: auditor:A-01 -d {"decision":"aprobar","valor_reconocido":150000,"motivo":"soporte medico valido"}
+{"reembolso":"RE-7107","decision":"aprobado","motivo":"soporte medico valido","valor_reconocido":150000,"deducible_aplicado":150000,"coaseguro":0,"valor_a_pagar":0,"estado":"cerrado_sin_pago"}
+-> HTTP 200 
+```
+#### 23. Repetir la revision -> 409 REEMBOLSO_NO_EN_REVISION
+```
+curl -X POST /reembolsos/RE-7107/revision -H Content-Type:application/json -H X-Usuario: auditor:A-01 -d {"decision":"negar","motivo":"x"}
+{"detail":"El reembolso no está en revisión","status":409,"title":"Conflicto","codigo":"REEMBOLSO_NO_EN_REVISION"}
+-> HTTP 409 
+```
+
+#### 24. Concurrencia: dos radicaciones simultáneas de R-206 (saldo de deducible 50.000)
+
+Antes: `R-206 deducible_consumido = 150000` (tras aprobar RE-7107). Dos `curl` en paralelo (`&` + `wait`), claves `conc-1` y `conc-2`, CUPS 890202 (reconoce 180.000):
+```
+{"reembolso":"RE-7110",...,"valor_reconocido":180000,"deducible_aplicado":50000,"coaseguro":13000,"valor_a_pagar":117000,"estado":"pago_en_proceso"} -> HTTP 201
+{"reembolso":"RE-7111",...,"valor_reconocido":180000,"deducible_aplicado":0,"coaseguro":18000,"valor_a_pagar":162000,"estado":"pago_en_proceso"} -> HTTP 201
+```
+Después (`select ... from app_t04.asegurado / reembolso`):
+```
+R-206   200000          <- 150000 + 50000: el deducible anual (plus, 200000) no se aplicó de más
+7107    150000  0      0
+7110    50000   13000  117000
+7111    0       18000  162000
+```
+El `SELECT ... FOR UPDATE` serializa las dos transacciones: la segunda ve el saldo ya consumido.
