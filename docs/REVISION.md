@@ -1,4 +1,68 @@
-# Revisión de código T-01 a T-08 (20:31, revisión corta, ADR-021)
+# Revisión de código, segunda vuelta (20:45): cierre de hallazgos y T-09
+
+## 1. Veredicto
+
+**⚠️ Cumple con observaciones.** No hay bloqueantes ni mayores abiertos. `gradlew build` da `BUILD SUCCESSFUL`, con 300 pruebas, 0 fallos y 0 omitidas (suma de `build/test-results/test/*.xml`; en la primera vuelta eran 239). El Mayor M-1 está cerrado, y m-1 y m-3 también. Quedan dos Menores: m-2, aceptado por tiempo, y m-4, nuevo, sobre `System.out` en la medición T-09.
+
+## 2. Estado de los hallazgos de la primera vuelta (commit e6793dc)
+
+| Hallazgo | Estado | Evidencia |
+|---|---|---|
+| M-1 (Mayor). Pruebas del procesador de pagos y de `CambioPago` | ✅ Cerrado | `ProcesarPagosPendientesUseCaseTest` (13 `@Test`) cubre: 202 a enviado (`:90`); la misma referencia RE7103 en dos intentos (`:107`); banco no disponible, sin `guardar` y el lote completa (`:128`); `referencia_repetida` (`:142`); `datos_invalidos` a `pago_rechazado` (`:159`); asegurado inexistente (`:176`); en la conciliación, exitosa, rechazada por embargo, en proceso y lista vacía (`:190-241`); choque de versión sin cortar el lote (`:255`); error de negocio y error técnico en el primero de dos (`:286`, `:300`); y ningún pendiente (`:312`). `CambioPagoPorRespuestaDelBancoTest` tiene 8 pruebas y `TransferenciaTest:110` cubre `aplicarA` fuera de `pago_en_proceso` con `ConflictoException`. `DetalleReembolsoRestMapperTest:25-38` comprueba que operaciones no recibe el diagnóstico y que documento y cuenta llegan con `******4128` y `******9031`. También hay `DatosSensiblesToStringTest` (4), `BancoCordilleraSimuladoAdapterTest` (4) y `BancoCordilleraHttpAdapterContratoTest` (8). Todos los nombres siguen `dado_cuando_entonces`. |
+| m-1 (Menor). `ORDER BY actualizado_en` sin índice | ✅ Cerrado | `ReembolsoR2dbcRepository.java:19` queda como `... WHERE estado = 'pago_en_proceso' ORDER BY id LIMIT :limite`, que coincide con `idx_reembolso_estado (estado, id)`. El comentario de `:16` está actualizado. El commit 0934f7e dice que se revisó con EXPLAIN en MySQL; esta revisión no lo repitió. |
+| m-2 (Menor). Sin pruebas de `AseguradoPersistenceAdapter` ni `TarifaPersistenceAdapter` | ⚠️ Aceptado por escrito | No se hizo por falta de tiempo, por decisión del coordinador en esta vuelta. Riesgo bajo: los dos adaptadores solo delegan y mapean, y el SQL real (incluido `FOR UPDATE`) está fuera de las pruebas automáticas por ADR-001 y R7. Hay verificación manual en `docs/EVIDENCIA-PRUEBAS.md`. |
+| m-3 (Menor). `ConflictoException` del procesador en ERROR | ✅ Cerrado | `ProcesarPagosPendientesUseCase.java:56-60` tiene `onErrorResume(NegocioException.class, …)` con `log.warn(... codigo=...)` antes del genérico en ERROR (`:61-62`). Lo cubre `ProcesarPagosPendientesUseCaseTest:286`. |
+
+## 3. Revisión de lo nuevo: T-09 (commit ac38e54)
+
+| Aspecto | Estado | Evidencia |
+|---|---|---|
+| Ubicación | ✅ | `src/test/java/com/ias/prueba/carga/MedicionRadicacion.java` (117 líneas) y `Resultado.java` (62 líneas) están en el classpath de test y no entran en el `bootJar`. |
+| Tarea Gradle | ✅ | `build.gradle:42-48`: `medirRadicacion` es de tipo `JavaExec`, usa `sourceSets.test.runtimeClasspath` y `mainClass = 'com.ias.prueba.carga.MedicionRadicacion'`. No depende de `check`, así que no corre dentro de `build`; se ejecuta contra la app levantada con `--args`. |
+| No interfiere con las pruebas | ✅ | Las clases no terminan en `*Test` ni tienen `@Test`, así que JUnit no las ejecuta. El build está en verde. |
+| Salida por consola | ⚠️ m-4 | Ver el hallazgo m-4. |
+| Evidencia | ✅ | `docs/evidencia/medicion-radicacion.txt` registra POST p95 68 ms (< 3000) y GET p95 28 ms (< 300), con 0 errores. |
+
+## 4. Revisiones automáticas de esta vuelta
+
+- **Build:** `BUILD SUCCESSFUL in 4s`. Resultados: `tests 300 skipped 0 fail 0`.
+- **Pruebas:** `grep -rn "\.block()\|assertNotNull" src/test` sale vacío. La búsqueda de archivos con Mono o Flux que no usan StepVerifier ni WebTestClient también sale vacía.
+- **Tamaño de clases:** la más grande es `Reembolso.java` con 96 líneas, seguida de `RadicarReembolsoUseCase.java` (92) y `ProcesarPagosPendientesUseCase.java` (87).
+- **`System.out|System.err|printStackTrace` en `src`:** solo aparece en `src/test/java/com/ias/prueba/carga/` (ver m-4). En `src/main` no hay ninguno.
+
+## 5. Hallazgos abiertos
+
+### Bloqueantes
+Ninguno.
+
+### Mayores
+Ninguno.
+
+### Menores
+
+**m-2. Las clases `@Repository` del asegurado y de la tarifa no tienen pruebas de adaptador.** Aceptado por escrito por falta de tiempo; ver la sección 2.
+- **Responsable si se retoma:** `tester`. La corrección sería una prueba con Mockito del `R2dbcRepository` por adaptador.
+
+**m-4. `System.out` en la herramienta de medición T-09.**
+- **Criterio:** §11 y la revisión automática "Logs y salidas indebidas" (`grep System.out src`).
+- **Evidencia:** `MedicionRadicacion.java:46,52,58` y `Resultado.java:43-50` usan `System.out.println` y `printf`.
+- **Por qué es solo Menor:** es una utilidad de consola que corre fuera del servicio, en el classpath de test. Su salida es el informe que se guarda en `docs/evidencia/`. No registra datos sensibles: imprime fecha, URL, tasas y latencias.
+- **Corrección:** cualquiera de las dos.
+  - Opción 1: dejarlo así y registrar la excepción en DECISIONES (la herramienta escribe su reporte por stdout).
+  - Opción 2: usar un `Logger` SLF4J con un patrón sin prefijo.
+- **Responsable:** `desarrollador`.
+
+## 6. Lo que no se pudo verificar
+
+- **EXPLAIN de la nueva consulta de pendientes:** no se repitió. Se toma la afirmación del commit 0934f7e de que, en `app_t06`, la consulta usa el índice sin filesort.
+- **Medición T-09:** no se volvió a correr la medición (necesita la app y MySQL levantados). Se revisó el código y la evidencia escrita.
+- **Escaneo de vulnerabilidades (OWASP):** sigue sin correrse, como se registró en R12.
+- **SQL real, `FOR UPDATE` y Flyway contra MySQL:** siguen fuera de las pruebas automáticas por ADR-001 y R7.
+
+---
+
+# Anexo: primera vuelta (20:31, commit e6793dc)
+
 
 ## 1. Veredicto
 
