@@ -1,0 +1,65 @@
+package com.ias.prueba.domain.model.reembolso;
+
+import java.time.LocalDate;
+import java.util.Objects;
+import java.util.Optional;
+
+/**
+ * Agregado raíz: la solicitud radicada con su decisión, liquidación, estado y pago. Inmutable: el estado solo
+ * cambia con métodos de negocio que devuelven una copia. id vacío hasta que la BD lo asigna (AUTO_INCREMENT).
+ */
+public record Reembolso(Optional<Long> id, SolicitudRadicacion solicitud, String idempotencyKey,
+                        LocalDate fechaRadicacion, Decision decision, String motivo,
+                        Optional<Liquidacion> liquidacion, EstadoReembolso estado, Pago pago, long version) {
+
+    public static final String MOTIVO_CUBIERTO = "cubierto";
+    private static final String PREFIJO_CODIGO = "RE-";
+
+    public Reembolso {
+        Objects.requireNonNull(id, "id");
+        Objects.requireNonNull(solicitud, "solicitud");
+        Objects.requireNonNull(idempotencyKey, "idempotencyKey");
+        Objects.requireNonNull(fechaRadicacion, "fechaRadicacion");
+        Objects.requireNonNull(decision, "decision");
+        Objects.requireNonNull(motivo, "motivo");
+        Objects.requireNonNull(liquidacion, "liquidacion");
+        Objects.requireNonNull(estado, "estado");
+        Objects.requireNonNull(pago, "pago");
+    }
+
+    /** RN-09 / RN-10: aprobado; pago_en_proceso si hay valor a pagar, si no cerrado_sin_pago. */
+    public static Reembolso aprobado(SolicitudRadicacion solicitud, String idempotencyKey, LocalDate fechaRadicacion,
+                                     Liquidacion liquidacion) {
+        EstadoReembolso estado = liquidacion.requierePago()
+                ? EstadoReembolso.PAGO_EN_PROCESO : EstadoReembolso.CERRADO_SIN_PAGO;
+        return new Reembolso(Optional.empty(), solicitud, idempotencyKey, fechaRadicacion, Decision.APROBADO,
+                MOTIVO_CUBIERTO, Optional.of(liquidacion), estado, Pago.pendiente(), 0L);
+    }
+
+    /** RN-02 a RN-05: negado (valores en 0) o en revisión (sin liquidación) según el dictamen de una regla. */
+    public static Reembolso dictaminado(SolicitudRadicacion solicitud, String idempotencyKey,
+                                        LocalDate fechaRadicacion, Dictamen dictamen) {
+        return new Reembolso(Optional.empty(), solicitud, idempotencyKey, fechaRadicacion, dictamen.decision(),
+                dictamen.motivo(), dictamen.liquidacion(), dictamen.estado(), Pago.pendiente(), 0L);
+    }
+
+    /** Código de la API: "RE-" + id (ADR-016). */
+    public String codigo() {
+        return PREFIJO_CODIGO + id.orElseThrow(() -> new IllegalStateException("Reembolso sin id"));
+    }
+
+    /** RN-11. */
+    public boolean perteneceA(String codigoAsegurado) {
+        return solicitud.codigoAsegurado().equals(codigoAsegurado);
+    }
+
+    /** RN-14: un reenvío con la misma Idempotency-Key debe traer la misma factura. */
+    public boolean esMismaFactura(Cufe cufe) {
+        return solicitud.cufe().equals(cufe);
+    }
+
+    @Override
+    public String toString() {
+        return "Reembolso[" + id.map(Object::toString).orElse("nuevo") + ", " + decision + ", " + estado + "]";
+    }
+}

@@ -252,7 +252,7 @@ Leyenda de capas: **D** dominio · **A** aplicación · **W** web · **P** persi
   - Dado un INSERT con `cufe` en mayúsculas, entonces el CHECK lo rechaza.
 - Verificación manual: `docker exec pt-mysql mysql -uapp -papp app -e "SELECT id,estado,valor_a_pagar FROM reembolso"`.
 
-### T-03 Dominio de radicación y liquidación (15 min) · RN-02…RN-10, RN-12
+### [x] T-03 Dominio de radicación y liquidación (15 min) · RN-02…RN-10, RN-12
 - **D**: `Plan`, `Vigencia`, `PeriodoVigencia`, `Documento`, `Cuenta`, `Asegurado`, `LiquidacionAsegurado`, `Tarifa`, `TipoServicio`, `Cufe`, `Diagnostico`, `Liquidacion`, `Dictamen`, `Decision`, `EstadoReembolso`, `Pago`, `SolicitudRadicacion`, `Reembolso`, las reglas (`reglas/*`) y `EvaluadorRadicacion`. **Strategy** en las reglas.
 - **C**: `ReglasRadicacionConfig` registra el `EvaluadorRadicacion` como bean con la lista en orden.
 - Criterios (el tester los convierte en pruebas de dominio; `@ParameterizedTest` con las 8 filas del oráculo, ANALISIS §4.1):
