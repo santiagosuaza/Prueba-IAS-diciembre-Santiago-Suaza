@@ -286,3 +286,48 @@ R-206   200000          <- 150000 + 50000: el deducible anual (plus, 200000) no 
 7111    0       18000  162000
 ```
 El `SELECT ... FOR UPDATE` serializa las dos transacciones: la segunda ve el saldo ya consumido.
+
+## T-07 / T-08: pago resiliente, conciliación y datos sensibles (verificación manual, 2026-12-14 20:35-20:38)
+
+App en el puerto 8091 contra `app_t04` (`DB_NAME=app_t04 ./gradlew bootRun --args="--server.port=8091 ..."`). Body con diagnóstico `M54.5` y un campo desconocido `campo_desconocido` (se acepta).
+
+#### 25. Banco simulado (`--banco.intervalo=5s`): radicar → enviar → conciliar → pagado
+```
+curl -X POST /reembolsos -H X-Usuario: asegurado:R-201 -H Idempotency-Key: t07-manual-1 --data-binary @radicar.json
+{"reembolso":"RE-7112","decision":"aprobado",...,"valor_a_pagar":760000,"estado":"pago_en_proceso"}  -> HTTP 201
+GET /reembolsos/RE-7112 (operaciones:OP-02), inmediato: "estado":"pago_en_proceso","pago":{"referencia_cliente":"RE7112","cuenta_destino":"******9031","tipo_cuenta":"ahorros"}  (sin diagnostico)
+BD: 7112  pago_en_proceso  pago_enviado=0  id_transferencia=NULL  version=0
+-- 12 s después --
+GET /reembolsos/RE-7112: "estado":"pagado","pago":{"referencia_cliente":"RE7112","id_transferencia":"SIM-1",...}  -> HTTP 200
+BD: 7112  pagado  pago_enviado=1  id_transferencia=SIM-1  version=2
+Log: 20:36:05 Pago actualizado reembolso=RE-7112 estado=PAGO_EN_PROCESO   (ciclo 1: POST aceptado)
+     20:36:10 Pago actualizado reembolso=RE-7112 estado=PAGADO            (ciclo 2: GET exitosa)
+```
+
+#### 26. Banco caído (`--banco.modo=http --banco.url=http://localhost:9 --banco.timeout=1s --banco.intervalo=3s`): RN-16
+```
+POST /reembolsos (Idempotency-Key t07-manual-2) -> 201 RE-7113 pago_en_proceso
+BD tras 3 ciclos: 7113  pago_en_proceso  pago_enviado=0  id_transferencia=NULL  version=0   <- no se tocó
+Log (WARN, una línea por ciclo, sin stacktrace):
+20:36:59 WARN ... Banco no disponible, se reintenta en el siguiente ciclo reembolso=RE-7113 causa=Sin respuesta válida del banco: WebClientRequestException
+20:37:02 WARN ... (igual)
+20:37:06 WARN ... (igual)
+```
+El scheduler no se cae y reintenta en cada ciclo; la referencia es determinística (`RE7113`), cubierta con `ArgumentCaptor` en `ProcesarPagosPendientesUseCaseTest`.
+
+#### 27. Errores sin fugas
+```
+GET /reembolsos/RE-99999 -> 404 {"detail":"El reembolso no existe","status":404,"title":"No encontrado","codigo":"REEMBOLSO_NO_ENCONTRADO"}
+POST /reembolsos {"asegurado":"R-201"} -> 400 {"detail":"Datos de entrada inválidos",...,"errores":[{"campo":"cups","motivo":"no debe estar vacío"},...]}
+```
+Sin stacktrace ni mensaje técnico.
+
+#### 28. T-08 / RNF-05: logs sin datos sensibles
+`grep -cE "M54.5|4521889031|1036654128|<cufe enviado>"` sobre el log completo de las dos ejecuciones: **0** coincidencias en ambas.
+
+#### Contrato con el banco (unitario, stub reactor-netty en puerto 0)
+`BancoCordilleraHttpAdapterContratoTest` (15 casos): POST `/pagos/v2/transferencias` con `Idempotency-Key: RE7103` y exactamente los 5 campos snake_case; 202 → ACEPTADA con id; 422 `referencia_repetida`/`datos_invalidos`; 503/429/500 → `PasarelaNoDisponibleException`; retardo 1,5 s > timeout 500 ms → `PasarelaNoDisponibleException`; servidor apagado → idem; GET `?referencia_cliente=RE7103` parsea estado y motivo; lista vacía → flujo vacío; estado desconocido → `PasarelaNoDisponibleException`.
+
+**No verificado:** el Banco Cordillera real (no hay sandbox), la cuota de 5 req/s bajo carga real y el reintento contra un 422 `referencia_repetida` real tras un timeout (cubierto solo con el stub y el simulador).
+
+`gradlew test` (20:38): **300 pruebas, 0 fallidas, 0 errores, 28 clases, BUILD SUCCESSFUL**.

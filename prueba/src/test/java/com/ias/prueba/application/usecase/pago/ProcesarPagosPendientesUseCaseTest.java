@@ -11,6 +11,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.ias.prueba.domain.exception.ConflictoException;
 import com.ias.prueba.domain.model.asegurado.gateways.AseguradoRepository;
 import com.ias.prueba.domain.model.pago.EstadoTransferencia;
 import com.ias.prueba.domain.model.pago.PasarelaNoDisponibleException;
@@ -270,6 +271,41 @@ class ProcesarPagosPendientesUseCaseTest {
         verify(reembolsos, times(2)).guardar(captor.capture());
         assertEquals("RE-7110", captor.getAllValues().get(1).codigo());
         assertTrue(captor.getAllValues().get(1).pago().enviado());
+    }
+
+    private void dosPendientesYElPrimeroFallaAlEnviarCon(RuntimeException error) {
+        pendientes(unReembolso().construir(), unReembolso().conId(7110L).construir());
+        titularR201();
+        when(banco.enviar(any()))
+                .thenReturn(Mono.error(error))
+                .thenReturn(Mono.just(ResultadoEnvio.aceptada("T-2")));
+        guardarDevuelveLoRecibido();
+    }
+
+    @Test
+    void dadoErrorDeNegocioEnElPrimero_cuandoSeProcesa_entoncesNoLoGuardaYProcesaElSiguiente() {
+        // Dado
+        dosPendientesYElPrimeroFallaAlEnviarCon(new ConflictoException("REEMBOLSO_NO_EN_PAGO", "conflicto"));
+
+        // Cuando
+        ejecutarYEsperar(1);
+
+        // Entonces
+        Reembolso r = guardado();
+        assertEquals("RE-7110", r.codigo());
+        assertEquals(Optional.of("T-2"), r.pago().idTransferencia());
+    }
+
+    @Test
+    void dadoErrorTecnicoInesperadoEnElPrimero_cuandoSeProcesa_entoncesCompletaYProcesaElSiguiente() {
+        // Dado
+        dosPendientesYElPrimeroFallaAlEnviarCon(new IllegalStateException("fallo inesperado"));
+
+        // Cuando
+        ejecutarYEsperar(1);
+
+        // Entonces
+        assertEquals("RE-7110", guardado().codigo());
     }
 
     @Test
