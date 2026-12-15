@@ -349,7 +349,7 @@ Leyenda de capas: **D** dominio · **A** aplicación · **W** web · **P** persi
   - que se parsean 202, 422 `referencia_repetida`/`datos_invalidos`, la lista del GET con `estado` y `motivo`;
   - que 503 y un retardo mayor al timeout dan `PasarelaNoDisponibleException`.
 
-### T-08 Endurecimiento de logs y datos sensibles (3 min) · RNF-05
+### [x] T-08 Endurecimiento de logs y datos sensibles (3 min) · RNF-05
 - Revisar que ningún log incluya el request, el diagnóstico, el documento ni la cuenta: `toString` enmascarados en `RadicarReembolsoRequest`, `Diagnostico`, `Documento`, `Cuenta` y en los DTOs del banco.
 - Criterio: dado un `RadicarReembolsoRequest` con diagnóstico `M54.5`, entonces su `toString()` no contiene `M54.5`.
 

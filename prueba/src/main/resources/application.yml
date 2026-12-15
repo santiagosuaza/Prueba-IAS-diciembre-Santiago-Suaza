@@ -9,18 +9,22 @@ spring:
     password: ${DB_PASSWORD:app}
     pool:
       max-size: 10   # 10 pods x 10 = 100 = límite de la BD (ADR-020, incidente del 1 de octubre)
+  # RNF-05 (T-08): WebFlux y WebClient nunca escriben en el log los headers ni el cuerpo de las peticiones
+  # (diagnóstico, documento, cuenta). Es el valor por defecto; se deja explícito para que nadie lo active.
+  http:
+    codecs:
+      log-request-details: false
+  # Errores sin fugas de información (Boot 4: spring.web.error reemplaza a server.error)
+  web:
+    error:
+      include-stacktrace: never
+      include-message: never
   # Flyway usa JDBC (no soporta R2DBC): misma BD, conexión JDBC solo para migraciones
   flyway:
     url: jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3306}/${DB_NAME:app}
     user: ${DB_USER:app}
     password: ${DB_PASSWORD:app}
     locations: classpath:db/migration
-
-# Errores sin fugas de información
-server:
-  error:
-    include-stacktrace: never
-    include-message: never
 
 management:
   endpoints:
