@@ -1,5 +1,6 @@
 package com.ias.prueba.application.usecase.pago;
 
+import com.ias.prueba.domain.exception.NegocioException;
 import com.ias.prueba.domain.exception.NoEncontradoException;
 import com.ias.prueba.domain.model.asegurado.gateways.AseguradoRepository;
 import com.ias.prueba.domain.model.pago.PasarelaNoDisponibleException;
@@ -50,6 +51,11 @@ public class ProcesarPagosPendientesUseCase {
                 .onErrorResume(PasarelaNoDisponibleException.class, error -> {
                     log.warn("Banco no disponible, se reintenta en el siguiente ciclo reembolso={} causa={}",
                             reembolso.codigo(), error.getMessage());
+                    return Mono.empty();
+                })
+                .onErrorResume(NegocioException.class, error -> {
+                    log.warn("Pago no procesado por regla de negocio reembolso={} codigo={}",
+                            reembolso.codigo(), error.codigo());
                     return Mono.empty();
                 })
                 .onErrorResume(error -> {

@@ -12,7 +12,10 @@ public interface ReembolsoR2dbcRepository extends ReactiveCrudRepository<Reembol
 
     Mono<ReembolsoEntity> findByAseguradoAndIdempotencyKey(String asegurado, String idempotencyKey);
 
-    /** Procesador de pagos: filtra por idx_reembolso_estado; primero el que lleva más tiempo sin cambios. */
-    @Query("SELECT * FROM reembolso WHERE estado = 'pago_en_proceso' ORDER BY actualizado_en, id LIMIT :limite")
+    /**
+     * Procesador de pagos: ORDER BY id coincide con idx_reembolso_estado (estado, id), así MySQL lee solo las
+     * primeras :limite filas del índice sin ordenar todo el backlog. Primero el más antiguo radicado.
+     */
+    @Query("SELECT * FROM reembolso WHERE estado = 'pago_en_proceso' ORDER BY id LIMIT :limite")
     Flux<ReembolsoEntity> findPagosPendientes(int limite);
 }

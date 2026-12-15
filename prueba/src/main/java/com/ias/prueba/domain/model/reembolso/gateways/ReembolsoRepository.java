@@ -19,6 +19,6 @@ public interface ReembolsoRepository {
     /** RN-14: reembolso ya creado por el mismo asegurado con la misma Idempotency-Key. */
     Mono<Reembolso> buscarPorIdempotencia(String codigoAsegurado, String idempotencyKey);
 
-    /** RF-07: reembolsos pago_en_proceso, los que llevan más tiempo sin cambios primero. */
+    /** RF-07: reembolsos pago_en_proceso, los más antiguos (menor id) primero. */
     Flux<Reembolso> buscarPagosPendientes(int limite);
 }
