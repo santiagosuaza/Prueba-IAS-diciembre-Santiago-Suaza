@@ -91,6 +91,7 @@ Inicio: **19:37** (2026-12-14) · Fin de la Parte 1: _pendiente_ · Fin: _pendie
 - **Decisión:** normalizar.
 - **Por qué:** búsqueda por igualdad O(log n), y la BD impide el duplicado aun en carrera.
 - **Consecuencias:** al migrar el histórico, el 18 % en mayúsculas exige un `UPDATE … LOWER` y depurar duplicados (R9).
+- **Detalle de implementación (T-02):** la columna `cufe` usa `CHARACTER SET ascii COLLATE ascii_bin`. Con la collation del servidor (`utf8mb4_unicode_ci`, sin distinguir mayúsculas) el `CHECK (cufe = LOWER(cufe))` siempre era verdadero; se comprobó insertando un CUFE en mayúsculas, que pasó. Con `ascii_bin` el CHECK lo rechaza (ERROR 3819) y la búsqueda por igualdad sigue usando el índice UNIQUE.
 
 ### ADR-009 Concurrencia del deducible: `FOR UPDATE` sobre el asegurado
 - **Contexto:** la app 5.2 envía en paralelo las facturas del mismo asegurado. El saldo de deducible se lee y luego se escribe.

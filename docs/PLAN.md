@@ -245,7 +245,7 @@ Leyenda de capas: **D** dominio · **A** aplicación · **W** web · **P** persi
   - Dada una excepción inesperada, cuando se maneja, entonces 500 "Error interno" sin stacktrace.
 - Verificación: `.\gradlew.bat compileJava` en verde.
 
-### T-02 Migraciones y carga de 4.1 (6 min) · RF-04
+### [x] T-02 Migraciones y carga de 4.1 (6 min) · RF-04
 - **P**: `V1__crear_tablas.sql`, `V2__datos_iniciales.sql`, `V3__reembolsos_de_ejemplo.sql` (sección 1.4, con valores exactos del oráculo).
 - Criterios:
   - Dada la BD vacía, cuando arranca la app, entonces `flyway_schema_history` tiene V1–V3 y `SELECT deducible_consumido FROM asegurado WHERE asegurado='R-201'` = 400000.
