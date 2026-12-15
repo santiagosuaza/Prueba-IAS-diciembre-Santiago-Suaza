@@ -26,7 +26,7 @@ Rutas de código relativas a `prueba/src/main/java/com/ias/prueba/` y de pruebas
 
 ## Decisiones
 
-La numeración D-01 a D-23 corresponde a los ADR-001 a ADR-023 del registro de trabajo [docs/DECISIONES.md](docs/DECISIONES.md). D-24 es la corrección posterior a la revisión.
+La numeración D-01 a D-23 corresponde a los ADR-001 a ADR-023 del registro de trabajo [docs/DECISIONES.md](docs/DECISIONES.md). D-24 y D-25 salen de la revisión de código ([docs/REVISION.md](docs/REVISION.md)).
 
 ### D-01 Pruebas unitarias por capa, sin levantar Spring ni la base
 - **Tema:** pruebas
@@ -258,6 +258,15 @@ La numeración D-01 a D-23 corresponde a los ADR-001 a ADR-023 del registro de t
 - **Consecuencias y trade-offs:** si 20 o más reembolsos antiguos quedan `en_proceso` en el banco (hasta 3 días hábiles), ocupan cada lote y los nuevos esperan (riesgo R17). La salida es el índice V4.
 - **Dónde se ve:** `ReembolsoR2dbcRepository.findPagosPendientes`; commit `0934f7e`.
 
+### D-25 La herramienta de medición escribe en la consola con `System.out`
+- **Tema:** pruebas
+- **Contexto:** la revisión (hallazgo m-4) señaló `System.out` en `MedicionRadicacion` y `Resultado`; en el servicio está prohibido.
+- **Alternativas consideradas:** un logger SLF4J (consistente con el servicio, pero agrega formato de log, niveles y configuración a una salida que se lee y se copia como evidencia); `System.out` (salida limpia para pegar en el informe).
+- **Decisión:** `System.out`, solo en la herramienta de consola.
+- **Por qué:** es una utilidad que se ejecuta a mano con `medirRadicacion`, vive en `src/test` y no forma parte del servicio desplegado. No imprime datos sensibles: solo tiempos, códigos HTTP y el código del reembolso.
+- **Consecuencias y trade-offs:** una excepción explícita a la regla de logs, aceptada por escrito en la revisión.
+- **Dónde se ve:** `prueba/src/test/java/com/ias/prueba/carga/MedicionRadicacion.java`, `Resultado.java`; [docs/REVISION.md](docs/REVISION.md).
+
 ## Qué probé, qué no y por qué
 
 | Qué | Cómo | Resultado |
@@ -270,10 +279,11 @@ La numeración D-01 a D-23 corresponde a los ADR-001 a ADR-023 del registro de t
 | Migraciones, CHECK del CUFE, datos de 4.1, endpoints contra MySQL real, concurrencia del deducible | A mano con la app arriba y `curl` | Ver [docs/EVIDENCIA-PRUEBAS.md](docs/EVIDENCIA-PRUEBAS.md) |
 | Rendimiento del endpoint más exigido | `medirRadicacion` a 6/s | POST p95 68 ms, GET p95 28 ms, 0 errores |
 
-Total de la suite: ver el conteo en [README.md](README.md) (`.\gradlew.bat test`).
+Total de la suite: **300 pruebas, 0 fallos, 0 omitidas** con `.\gradlew.bat test` (ver [README.md](README.md)).
 
 **Lo que no probé y por qué:**
 - **SQL, `FOR UPDATE`, restricciones y Flyway de forma automática:** se decidió no usar Testcontainers por tiempo (D-01). Se verificó a mano. Riesgo R7.
+- **Adaptadores de persistencia del asegurado y de la tarifa** (`AseguradoPersistenceAdapter`, `TarifaPersistenceAdapter`): sin prueba unitaria propia, por tiempo (hallazgo m-2 de la revisión, aceptado). Son traducciones directas entidad ↔ dominio y quedan cubiertos por la verificación manual contra MySQL y por la medición. El adaptador del reembolso, que sí tiene lógica (carrera del CUFE), está probado.
 - **Varios pods a la vez** (dos procesadores de pago, 10 × 10 conexiones): solo por análisis. Riesgos R5 y R11.
 - **Volumen de 4,2 M filas:** la medición fue con una base pequeña. Riesgo R10.
 - **Escaneo de vulnerabilidades de dependencias:** no se corrió. Riesgo R12.
