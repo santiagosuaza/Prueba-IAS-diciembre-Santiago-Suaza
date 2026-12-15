@@ -1,5 +1,6 @@
 package com.ias.prueba.domain.model.reembolso;
 
+import com.ias.prueba.domain.exception.ConflictoException;
 import java.time.LocalDate;
 import java.util.Objects;
 import java.util.Optional;
@@ -56,6 +57,15 @@ public record Reembolso(Optional<Long> id, SolicitudRadicacion solicitud, String
     /** RN-14: un reenvío con la misma Idempotency-Key debe traer la misma factura. */
     public boolean esMismaFactura(Cufe cufe) {
         return solicitud.cufe().equals(cufe);
+    }
+
+    /** RN-14: el reenvío devuelve este mismo reembolso; si la clave llega con otra factura, es un conflicto. */
+    public Reembolso confirmarReenvio(Cufe cufe) {
+        if (!esMismaFactura(cufe)) {
+            throw new ConflictoException("IDEMPOTENCY_KEY_REUTILIZADA",
+                    "La Idempotency-Key ya se usó con otra factura");
+        }
+        return this;
     }
 
     @Override

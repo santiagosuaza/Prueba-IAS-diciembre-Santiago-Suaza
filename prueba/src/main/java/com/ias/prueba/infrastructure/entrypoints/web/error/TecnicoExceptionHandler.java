@@ -12,6 +12,7 @@ import org.springframework.http.ProblemDetail;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.bind.support.WebExchangeBindException;
+import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.server.ServerWebInputException;
 
@@ -27,9 +28,13 @@ public class TecnicoExceptionHandler {
 
     @ExceptionHandler(WebExchangeBindException.class)
     public ProblemDetail beanValidation(WebExchangeBindException ex) {
-        List<ErrorCampo> errores = ErroresValidacion.de(ex);
-        log.warn("Validación fallida campos={}", errores.stream().map(ErrorCampo::campo).toList());
-        return validacion(errores);
+        return validacionDeCampos(ErroresValidacion.de(ex));
+    }
+
+    /** Validación de método: body con @Valid más un encabezado con @Size en el mismo endpoint. */
+    @ExceptionHandler(HandlerMethodValidationException.class)
+    public ProblemDetail validacionMetodo(HandlerMethodValidationException ex) {
+        return validacionDeCampos(ErroresValidacion.de(ex));
     }
 
     /** JSON mal formado, tipo inválido o encabezado obligatorio ausente (p. ej. Idempotency-Key). */
@@ -61,6 +66,11 @@ public class TecnicoExceptionHandler {
         ProblemDetail problema = ProblemDetail.forStatusAndDetail(HttpStatus.INTERNAL_SERVER_ERROR, "Error interno");
         problema.setTitle("Error interno");
         return problema;
+    }
+
+    private static ProblemDetail validacionDeCampos(List<ErrorCampo> errores) {
+        log.warn("Validación fallida campos={}", errores.stream().map(ErrorCampo::campo).toList());
+        return validacion(errores);
     }
 
     private static ProblemDetail validacion(List<ErrorCampo> errores) {

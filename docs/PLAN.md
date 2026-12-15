@@ -268,7 +268,7 @@ Leyenda de capas: **D** dominio · **A** aplicación · **W** web · **P** persi
   - Dado `Documento("CC","1036654128")`, entonces `enmascarado()` = `"******4128"` y `toString` no contiene el número.
   - Dado coaseguro con decimales (base 123.457 × 10 % = 12.345,7), entonces 12.346 (HALF_UP).
 
-### T-04 Radicar de punta a punta: POST /reembolsos (15 min) · RF-01, RF-05, RN-01, RN-11, RN-14
+### [x] T-04 Radicar de punta a punta: POST /reembolsos (15 min) · RF-01, RF-05, RN-01, RN-11, RN-14
 - **D**: puertos `AseguradoRepository`, `TarifaRepository`, `ReembolsoRepository`.
 - **A**: `RadicarReembolsoUseCase.ejecutar(Usuario, SolicitudRadicacion, idempotencyKey): Mono<ResultadoRadicacion(reembolso, nuevo: boolean)>`, `@Transactional`. Pasos privados:
   1. `usuario.exigirAseguradoPropio`;
