@@ -353,7 +353,7 @@ Leyenda de capas: **D** dominio · **A** aplicación · **W** web · **P** persi
 - Revisar que ningún log incluya el request, el diagnóstico, el documento ni la cuenta: `toString` enmascarados en `RadicarReembolsoRequest`, `Diagnostico`, `Documento`, `Cuenta` y en los DTOs del banco.
 - Criterio: dado un `RadicarReembolsoRequest` con diagnóstico `M54.5`, entonces su `toString()` no contiene `M54.5`.
 
-### T-09 Medición del endpoint más exigido (7 min) · RF-13, RNF-01, RNF-02
+### [x] T-09 Medición del endpoint más exigido (7 min) · RF-13, RNF-01, RNF-02
 - `prueba/src/test/java/com/ias/prueba/carga/MedicionRadicacion.java` es una clase `main`, no un test: así no corre con `test`. La ejecuta la tarea Gradle `medirRadicacion` (`JavaExec` sobre `sourceSets.test.runtimeClasspath`).
 - Con la app arriba: **6 radicaciones/s durante 60 s** (360 peticiones, CUFE aleatorios, R-201…R-206 rotando, servicio 2026-12-01). Luego GET por id a 20/s durante 30 s.
 - Imprime p50, p95, p99, máximo y errores; la salida se guarda en `docs/evidencia/medicion-radicacion.txt`.

@@ -1,0 +1,41 @@
+T-09 · Medición del endpoint más exigido (RF-13, RNF-01, RNF-02)
+
+Comando:   cd prueba; .\gradlew.bat -q medirRadicacion --args="http://localhost:8090"
+Clase:     prueba/src/test/java/com/ias/prueba/carga/MedicionRadicacion.java (main, no test)
+Entorno:   app con bootRun en un equipo de desarrollo (Windows 11, Java 21), MySQL 8.4 en Docker (pt-mysql),
+           BD app_t06, pool R2DBC max-size 10, un solo proceso de la app. Cliente y servidor en la misma máquina.
+Carga:     POST /reembolsos a 6/s durante 60 s (360 peticiones, CUFE aleatorio, R-201…R-206 rotando,
+           CUPS 890202, servicio 2026-12-01, Idempotency-Key distinta por petición), modelo de llegada abierto.
+           Después GET /reembolsos/{id} (id del primer Location) a 20/s durante 30 s con auditor:AM-07.
+Concurrente: el procesador de pagos programado (banco.modo=simulado, cada 10 s, lote 20) corrió durante la
+           medición y actualizó reembolsos en la misma BD (log: "Ciclo de pagos: 20 reembolsos actualizados").
+           Es una carga realista: compite por el pool y por los bloqueos de fila.
+
+Salida real (2026-12-14, 20:30 -05:00):
+
+fecha 2026-12-14T20:30:37.433596300-05:00 · app http://localhost:8090
+
+POST /reembolsos · 6/s durante 60 s (360 peticiones)
+duración    59,9 s · tasa real 6,01/s
+respuestas  {201=360} · errores 0 de 360
+latencia    p50 30 ms · p95 68 ms · p99 834 ms · máx 1325 ms
+resultado   CUMPLE (p95 < 3000 ms y 100 % 201)
+
+GET /reembolsos/RE-7109 · 20/s durante 30 s (600 peticiones)
+duración    30,0 s · tasa real 20,02/s
+respuestas  {200=600} · errores 0 de 600
+latencia    p50 14 ms · p95 28 ms · p99 71 ms · máx 266 ms
+resultado   CUMPLE (p95 < 300 ms y 100 % 200)
+RESULTADO GLOBAL CUMPLE
+
+Estado de los 360 reembolsos creados al terminar (SELECT estado, COUNT(*) FROM reembolso WHERE id >= 7109):
+pagado 20 · negado 120 (R-204 fuera de vigencia y R-205 vencido) · cerrado_sin_pago 1 · pago_en_proceso 219
+Log de la app: 0 líneas ERROR, 360 radicaciones registradas.
+
+Lectura:
+- Ambos umbrales se cumplen con margen amplio (POST p95 68 ms vs 3000 ms; GET p95 28 ms vs 300 ms).
+- La cola del POST (p99 834 ms, máx 1325 ms) se explica por el arranque en frío (JIT y pool en las primeras
+  peticiones) y por el FOR UPDATE sobre el asegurado: con 6 asegurados rotando, las radicaciones del mismo
+  asegurado se serializan (ADR-009).
+- Límites de la medición: un solo pod, misma máquina para cliente y servidor, 60 s; no reproduce 10 pods
+  contra el límite de 100 conexiones de la BD.

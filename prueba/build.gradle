@@ -38,3 +38,11 @@ dependencies {
 tasks.named('test') {
 	useJUnitPlatform()
 }
+
+// T-09: medición de carga contra la app ya levantada (no es un test). Uso: .\gradlew.bat medirRadicacion --args="http://localhost:8090"
+tasks.register('medirRadicacion', JavaExec) {
+	group = 'verification'
+	description = 'Mide POST /reembolsos a 6/s durante 60 s y GET a 20/s durante 30 s'
+	classpath = sourceSets.test.runtimeClasspath
+	mainClass = 'com.ias.prueba.carga.MedicionRadicacion'
+}
