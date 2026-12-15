@@ -24,6 +24,7 @@ public final class ReembolsoBuilder {
     private Optional<Liquidacion> liquidacion = Optional.of(liquidacion(950000, 70000, 176000, 704000));
     private EstadoReembolso estado = EstadoReembolso.PAGO_EN_PROCESO;
     private long version = 0L;
+    private Pago pago = Pago.pendiente();
 
     private ReembolsoBuilder() {
     }
@@ -69,6 +70,17 @@ public final class ReembolsoBuilder {
         return this;
     }
 
+    public ReembolsoBuilder conEstado(EstadoReembolso estado) {
+        this.estado = estado;
+        return this;
+    }
+
+    /** Pago ya enviado al banco (RN-15), con o sin id de transferencia. */
+    public ReembolsoBuilder enviado(String idTransferencia) {
+        this.pago = Pago.enviado(Optional.ofNullable(idTransferencia));
+        return this;
+    }
+
     public ReembolsoBuilder conVersion(long version) {
         this.version = version;
         return this;
@@ -76,7 +88,7 @@ public final class ReembolsoBuilder {
 
     public Reembolso construir() {
         return new Reembolso(id, solicitud, idempotencyKey, fechaRadicacion, decision, motivo, liquidacion, estado,
-                Pago.pendiente(), version);
+                pago, version);
     }
 
     /** Copia del reembolso con el id que asignaría la BD al insertar. */
