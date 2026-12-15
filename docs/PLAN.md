@@ -310,7 +310,7 @@ Leyenda de capas: **D** dominio · **A** aplicación · **W** web · **P** persi
   - Dado `RE-9999` o `XX-1`, entonces 404.
   - Sin `X-Usuario`, entonces 401.
 
-### T-06 Revisión del auditor: POST /reembolsos/{reembolso}/revision (8 min) · RF-03, RN-13
+### [x] T-06 Revisión del auditor: POST /reembolsos/{reembolso}/revision (8 min) · RF-03, RN-13
 - **D**: `ResolucionRevision(decision, valorReconocido Optional, motivo)`, `Reembolso.resolverRevision`.
 - **A**: `ResolverRevisionUseCase.ejecutar(Usuario, id, ResolucionRevision)`, `@Transactional`:
   1. `exigirAuditor`;

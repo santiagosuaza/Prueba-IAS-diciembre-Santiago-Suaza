@@ -2,9 +2,11 @@ package com.ias.prueba.infrastructure.entrypoints.web.reembolso;
 
 import com.ias.prueba.application.usecase.reembolso.ConsultarReembolsoUseCase;
 import com.ias.prueba.application.usecase.reembolso.RadicarReembolsoUseCase;
+import com.ias.prueba.application.usecase.reembolso.ResolverRevisionUseCase;
 import com.ias.prueba.application.usecase.reembolso.ResultadoRadicacion;
 import com.ias.prueba.domain.model.usuario.Usuario;
 import com.ias.prueba.infrastructure.entrypoints.web.reembolso.dto.in.RadicarReembolsoRequest;
+import com.ias.prueba.infrastructure.entrypoints.web.reembolso.dto.in.ResolverRevisionRequest;
 import com.ias.prueba.infrastructure.entrypoints.web.reembolso.dto.out.DetalleReembolsoResponse;
 import com.ias.prueba.infrastructure.entrypoints.web.reembolso.dto.out.ReembolsoResponse;
 import com.ias.prueba.infrastructure.entrypoints.web.reembolso.mapper.DetalleReembolsoRestMapper;
@@ -29,10 +31,13 @@ public class ReembolsoController {
 
     private final RadicarReembolsoUseCase radicar;
     private final ConsultarReembolsoUseCase consultar;
+    private final ResolverRevisionUseCase revisar;
 
-    public ReembolsoController(RadicarReembolsoUseCase radicar, ConsultarReembolsoUseCase consultar) {
+    public ReembolsoController(RadicarReembolsoUseCase radicar, ConsultarReembolsoUseCase consultar,
+                               ResolverRevisionUseCase revisar) {
         this.radicar = radicar;
         this.consultar = consultar;
+        this.revisar = revisar;
     }
 
     /** RF-01: 201 + Location si se creó; 200 si es un reenvío con la misma Idempotency-Key (RN-14). */
@@ -54,6 +59,19 @@ public class ReembolsoController {
         return Mono.just(usuario)
                 .flatMap(quien -> consultar.ejecutar(quien, ReembolsoRestMapper.aId(codigo)))
                 .map(DetalleReembolsoRestMapper::aResponse)
+                .map(ResponseEntity::ok);
+    }
+
+    /** RF-03: solo auditores (403); 409 si no está en revisión; 422 si el valor reconocido es inválido. */
+    @PostMapping("/{reembolso}/revision")
+    public Mono<ResponseEntity<ReembolsoResponse>> revisar(
+            Usuario usuario,
+            @PathVariable("reembolso") String codigo,
+            @Valid @RequestBody ResolverRevisionRequest request) {
+        return Mono.just(usuario)
+                .flatMap(quien -> revisar.ejecutar(quien, ReembolsoRestMapper.aId(codigo),
+                        ReembolsoRestMapper.aResolucion(request)))
+                .map(ReembolsoRestMapper::aResponse)
                 .map(ResponseEntity::ok);
     }
 

@@ -1,6 +1,7 @@
 package com.ias.prueba.domain.model.reembolso;
 
 import com.ias.prueba.domain.exception.ConflictoException;
+import com.ias.prueba.domain.model.asegurado.Asegurado;
 import java.time.LocalDate;
 import java.util.Objects;
 import java.util.Optional;
@@ -32,10 +33,8 @@ public record Reembolso(Optional<Long> id, SolicitudRadicacion solicitud, String
     /** RN-09 / RN-10: aprobado; pago_en_proceso si hay valor a pagar, si no cerrado_sin_pago. */
     public static Reembolso aprobado(SolicitudRadicacion solicitud, String idempotencyKey, LocalDate fechaRadicacion,
                                      Liquidacion liquidacion) {
-        EstadoReembolso estado = liquidacion.requierePago()
-                ? EstadoReembolso.PAGO_EN_PROCESO : EstadoReembolso.CERRADO_SIN_PAGO;
         return new Reembolso(Optional.empty(), solicitud, idempotencyKey, fechaRadicacion, Decision.APROBADO,
-                MOTIVO_CUBIERTO, Optional.of(liquidacion), estado, Pago.pendiente(), 0L);
+                MOTIVO_CUBIERTO, Optional.of(liquidacion), liquidacion.estadoAprobado(), Pago.pendiente(), 0L);
     }
 
     /** RN-02 a RN-05: negado (valores en 0) o en revisión (sin liquidación) según el dictamen de una regla. */
@@ -77,6 +76,17 @@ public record Reembolso(Optional<Long> id, SolicitudRadicacion solicitud, String
                     "La Idempotency-Key ya se usó con otra factura");
         }
         return this;
+    }
+
+    /**
+     * RN-13: solo un reembolso en_revision se puede resolver (si no, 409). Devuelve la copia resuelta y, si se
+     * aprobó, el asegurado con el deducible actualizado; el asegurado debe venir bloqueado (FOR UPDATE).
+     */
+    public RevisionResuelta resolverRevision(ResolucionRevision resolucion, Asegurado asegurado) {
+        if (estado != EstadoReembolso.EN_REVISION) {
+            throw new ConflictoException("REEMBOLSO_NO_EN_REVISION", "El reembolso no está en revisión");
+        }
+        return resolucion.aplicarA(this, asegurado);
     }
 
     @Override

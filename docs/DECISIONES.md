@@ -172,3 +172,14 @@ Inicio: **19:37** (2026-12-14) · Fin de la Parte 1: _pendiente_ · Fin: _pendie
   4. 404 cuando un asegurado consulta un reembolso ajeno. Documento y cuenta enmascarados para todos, incluido el dueño (S-08). El diagnóstico lo ven el dueño y los auditores.
 - **Alternativas descartadas:** flujo secuencial completo (no cabe en 120 min); simulador con fallas desde el inicio (+10 min); base vacía; 403 con datos completos para el dueño.
 - **Por qué:** dejan la mayor parte del tiempo para la Parte 1 y la 2, y reducen la exposición de datos sensibles (Ley 1581).
+
+### ADR-022 Ajustes de implementación en T-04 a T-06 (desarrollador, 20:17)
+- **Tema:** diseño
+- **Decisión:**
+  1. La identidad (`X-Usuario`) se resuelve con un `HandlerMethodArgumentResolver` de `Usuario` (`infrastructure/security/UsuarioArgumentResolver`, registrado en `WebConfig`) que va como **primer parámetro** de cada endpoint. Así el 401 gana a los 400 de encabezados obligatorios y del body (defecto reportado por el tester sobre T-04).
+  2. `@Size(max = 100)` sobre `Idempotency-Key` activa la validación de método de Spring 6.1+: los errores del body llegan como `HandlerMethodValidationException`, no como `WebExchangeBindException`. `TecnicoExceptionHandler` la traduce al mismo 400 con `errores[].campo`.
+  3. `Reembolso.resolverRevision(ResolucionRevision, Asegurado)` recibe el asegurado bloqueado en lugar de un `Function<BigDecimal, Liquidacion>` (PLAN T-06), porque aprobar debe devolver también el asegurado con el deducible sumado. Devuelve `RevisionResuelta(reembolso, Optional<Asegurado>)`. La lógica de aprobar/negar vive en `ResolucionRevision.aplicarA` (paquete) para que `Reembolso` no pase de 10 métodos.
+  4. En la revisión aprobada, si el servicio ya no cae en ninguna vigencia del asegurado: 422 `FUERA_DE_VIGENCIA`.
+  5. El GET muestra siempre el bloque `pago` con `cuenta_destino` enmascarada y `tipo_cuenta` (criterio de T-05 sobre RE-7102); `referencia_cliente` solo si hay valor a pagar.
+  6. `referenciaCliente()` y `requierePago()` de `Reembolso` se adelantaron de T-07 a T-05 porque el GET los usa.
+- **Por qué:** cumplir la tabla de códigos de ANALISIS (401 antes que 400) y los límites de tamaño de CRITERIOS §9 sin cambiar el contrato.

@@ -42,6 +42,11 @@ public record Liquidacion(BigDecimal valorReconocido, BigDecimal deducibleAplica
         return valorAPagar.signum() > 0;
     }
 
+    /** RN-10: un aprobado queda pago_en_proceso si hay valor a pagar; si no, cerrado_sin_pago. */
+    public EstadoReembolso estadoAprobado() {
+        return requierePago() ? EstadoReembolso.PAGO_EN_PROCESO : EstadoReembolso.CERRADO_SIN_PAGO;
+    }
+
     private static BigDecimal alPeso(BigDecimal valor) {
         return valor.setScale(0, RoundingMode.HALF_UP);
     }
