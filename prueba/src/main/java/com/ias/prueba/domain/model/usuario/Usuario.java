@@ -2,7 +2,9 @@ package com.ias.prueba.domain.model.usuario;
 
 import com.ias.prueba.domain.exception.AccesoDenegadoException;
 import com.ias.prueba.domain.exception.NoAutenticadoException;
+import com.ias.prueba.domain.exception.NoEncontradoException;
 import com.ias.prueba.domain.model.comun.CodigoEnum;
+import com.ias.prueba.domain.model.reembolso.Reembolso;
 import java.util.Objects;
 import java.util.regex.Pattern;
 
@@ -38,5 +40,17 @@ public record Usuario(Rol rol, String codigo) {
         if (rol != Rol.AUDITOR) {
             throw new AccesoDenegadoException();
         }
+    }
+
+    /** GET /reembolsos/{reembolso}: auditor y operaciones ven todos; un asegurado solo los suyos (ajeno → 404, S-09). */
+    public void exigirPuedeConsultar(Reembolso reembolso) {
+        if (rol == Rol.ASEGURADO && !reembolso.perteneceA(codigo)) {
+            throw new NoEncontradoException("REEMBOLSO_NO_ENCONTRADO", "El reembolso no existe");
+        }
+    }
+
+    /** RN-12: el diagnóstico solo lo ven el auditor y el asegurado dueño. */
+    public boolean puedeVerDiagnostico(Reembolso reembolso) {
+        return rol == Rol.AUDITOR || (rol == Rol.ASEGURADO && reembolso.perteneceA(codigo));
     }
 }

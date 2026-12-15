@@ -299,7 +299,7 @@ Leyenda de capas: **D** dominio · **A** aplicación · **W** web · **P** persi
 
 **→ Fin de la Parte 1 (meta ~20:40): registrar la hora en DECISIONES.**
 
-### T-05 Consultar: GET /reembolsos/{reembolso} (8 min) · RF-02, RF-09, RN-11, RN-12
+### [x] T-05 Consultar: GET /reembolsos/{reembolso} (8 min) · RF-02, RF-09, RN-11, RN-12
 - **A**: `ConsultarReembolsoUseCase.ejecutar(Usuario, id): Mono<DetalleReembolso>`, `@Transactional(readOnly = true)`: buscar (404) → `usuario.exigirPuedeConsultar` → `asegurados.buscar` → `DetalleReembolso(reembolso, asegurado, usuario.puedeVerDiagnostico(reembolso))`.
 - **W**: `ReembolsoController.consultar`, `DetalleReembolsoResponse`, método `aDetalle` en el mapper (usa `enmascarado()`).
 - Criterios:

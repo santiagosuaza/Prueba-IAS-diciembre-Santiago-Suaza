@@ -15,6 +15,7 @@ public record Reembolso(Optional<Long> id, SolicitudRadicacion solicitud, String
 
     public static final String MOTIVO_CUBIERTO = "cubierto";
     private static final String PREFIJO_CODIGO = "RE-";
+    private static final String PREFIJO_REFERENCIA = "RE";
 
     public Reembolso {
         Objects.requireNonNull(id, "id");
@@ -47,6 +48,16 @@ public record Reembolso(Optional<Long> id, SolicitudRadicacion solicitud, String
     /** Código de la API: "RE-" + id (ADR-016). */
     public String codigo() {
         return PREFIJO_CODIGO + id.orElseThrow(() -> new IllegalStateException("Reembolso sin id"));
+    }
+
+    /** RN-15 / ADR-006: referencia determinística ante el banco, "RE" + id (alfanumérica, ≤ 20). */
+    public String referenciaCliente() {
+        return PREFIJO_REFERENCIA + id.orElseThrow(() -> new IllegalStateException("Reembolso sin id"));
+    }
+
+    /** RN-09: hay pago solo si se aprobó con valor a pagar mayor que 0. */
+    public boolean requierePago() {
+        return liquidacion.map(Liquidacion::requierePago).orElse(false);
     }
 
     /** RN-11. */
